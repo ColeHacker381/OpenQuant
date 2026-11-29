@@ -103,3 +103,47 @@ __all__ += [
     "ConfirmationStatus",
     "ParameterSearch"
 ]
+
+from .objectives import (
+    ProfitObjective,
+    FundedObjectiveRequest,
+    RiskRewardCandidate,
+    generate_evaluation_objectives,
+    generate_funded_objectives,
+    generate_risk_reward_candidates,
+    required_funded_profit,
+    build_objective_risk_axis
+)
+
+__all__ += [
+    "ProfitObjective",
+    "FundedObjectiveRequest",
+    "RiskRewardCandidate",
+    "generate_evaluation_objectives",
+    "generate_funded_objectives",
+    "generate_risk_reward_candidates",
+    "required_funded_profit",
+    "build_objective_risk_axis"
+]
+
+from .sensitivity import (
+    MarketAssumptions,
+    SensitivityScenario,
+    ScenarioResult,
+    SensitivityResult,
+    SensitivityRunner,
+    gross_expectancy_r,
+    net_trade_expectancy_cents,
+    break_even_win_probability
+)
+
+__all__ += [
+    "MarketAssumptions",
+    "SensitivityScenario",
+    "ScenarioResult",
+    "SensitivityResult",
+    "SensitivityRunner",
+    "gross_expectancy_r",
+    "net_trade_expectancy_cents",
+    "break_even_win_probability"
+]
