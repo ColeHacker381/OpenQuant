@@ -12,3 +12,6 @@ dev = ["pytest"]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-v"
+markers = [
+    "slow: longer-running integration and regression tests"
+]

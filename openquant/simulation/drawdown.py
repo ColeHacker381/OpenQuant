@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime
+from functools import lru_cache
 
 from ..propfirm.ruleset import (
     DrawdownRules,
@@ -45,9 +46,12 @@ class CompiledDrawdown:
 
     breach_on_equal: bool
 
+@lru_cache(maxsize=256, typed=True)
 def compile_drawdown(
     rules: DrawdownRules
 ) -> CompiledDrawdown:
+
+    # Existing implementation remains unchanged.
 
     if not isinstance(rules, DrawdownRules):
 

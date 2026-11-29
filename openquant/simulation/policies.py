@@ -348,3 +348,113 @@ class ActivationPolicy:
             is AccountStatus.AWAITING_ACTIVATION
         )
 
+from enum import Enum
+
+
+class SessionStopReason(str, Enum):
+
+    TRADE_LIMIT = "trade_limit"
+
+    PROFIT_TARGET = "profit_target"
+
+    LOSS_LIMIT = "loss_limit"
+
+
+@dataclass(frozen=True)
+class SessionTradingPolicy:
+
+    maximum_trades: int | None = None
+
+    profit_target_cents: int | None = None
+
+    loss_limit_cents: int | None = None
+
+    def __post_init__(self):
+
+        for name in (
+            "maximum_trades",
+            "profit_target_cents",
+            "loss_limit_cents"
+        ):
+
+            value = getattr(self, name)
+
+            if value is None:
+                continue
+
+            if type(value) is not int or value <= 0:
+
+                raise ValueError(
+                    f"{name} must be a positive integer"
+                )
+
+    def stop_reason(
+        self,
+        account: AccountState
+    ) -> SessionStopReason | None:
+
+        if (
+            self.maximum_trades is not None
+
+            and account.session_trade_count
+            >= self.maximum_trades
+        ):
+
+            return SessionStopReason.TRADE_LIMIT
+
+        pnl = account.session_realized_pnl_cents
+
+        if (
+            self.profit_target_cents is not None
+
+            and pnl >= self.profit_target_cents
+        ):
+
+            return SessionStopReason.PROFIT_TARGET
+
+        if (
+            self.loss_limit_cents is not None
+
+            and pnl <= -self.loss_limit_cents
+        ):
+
+            return SessionStopReason.LOSS_LIMIT
+
+        return None
+
+    def allows_trade(
+        self,
+        account: AccountState
+    ) -> bool:
+
+        return self.stop_reason(account) is None
+
+@dataclass(frozen=True)
+class StageSessionPolicies:
+
+    evaluation: SessionTradingPolicy = SessionTradingPolicy()
+
+    funded: SessionTradingPolicy = SessionTradingPolicy()
+
+    live: SessionTradingPolicy = SessionTradingPolicy()
+
+    def for_stage(
+        self,
+        stage: AccountStage
+    ) -> SessionTradingPolicy:
+
+        if stage is AccountStage.EVALUATION:
+
+            return self.evaluation
+
+        if stage is AccountStage.FUNDED:
+
+            return self.funded
+
+        if stage is AccountStage.LIVE:
+
+            return self.live
+
+        raise ValueError(
+            f"Unsupported stage: {stage}"
+        )

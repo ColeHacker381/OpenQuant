@@ -1,6 +1,9 @@
 from dataclasses import dataclass, field, fields, is_dataclass
 import math
 from types import UnionType
+from functools import lru_cache
+from types import MappingProxyType
+
 from typing import (
     Union,
     get_args,
@@ -25,6 +28,13 @@ from .ruleset import (
 )
 
 from enum import Enum
+
+@lru_cache(maxsize=128)
+def get_cached_type_hints(cls: type):
+
+    return MappingProxyType(
+        get_type_hints(cls)
+    )
 
 class SimulationMode(str, Enum):
     EVALUATION_ONLY = "evaluation_only"
@@ -116,7 +126,7 @@ def validate_structure(
         )
         return
 
-    hints = get_type_hints(type(obj))
+    hints = get_cached_type_hints(type(obj))
     for config_field in fields(obj):
 
         name = config_field.name

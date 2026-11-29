@@ -425,3 +425,190 @@ def audit_payout_accounting(
             raise AccountingInvariantError(
                 "Invalid payout profit split"
             )
+
+
+def audit_lifecycle_accounting(
+    account: AccountState
+) -> None:
+
+    audit_payout_accounting(account)
+
+    def require(condition, message):
+
+        if not condition:
+
+            raise AccountingInvariantError(
+                message
+            )
+
+    # External cash must be conserved.
+
+    expenses = sum(
+        -flow.amount_cents
+
+        for flow in account.cash_flows
+
+        if flow.amount_cents < 0
+    )
+
+    received = sum(
+        flow.amount_cents
+
+        for flow in account.cash_flows
+
+        if flow.amount_cents > 0
+    )
+
+    require(
+        account.net_cash_flow_cents
+        == received - expenses,
+
+        "Lifetime cash accounting mismatch"
+    )
+
+    require(
+        account.total_cash_expenses_cents
+        == expenses,
+
+        "Lifetime expense mismatch"
+    )
+
+    require(
+        account.total_cash_received_cents
+        == received,
+
+        "Lifetime revenue mismatch"
+    )
+
+    # Verify every archived stage's balance.
+
+    for index, stage in enumerate(
+        account.stage_history
+    ):
+
+        expected_balance = (
+            stage.starting_balance_cents
+
+            + stage.realized_pnl_cents
+
+            - stage.gross_withdrawals_cents
+        )
+
+        require(
+            stage.ending_balance_cents
+            == expected_balance,
+
+            f"Archived stage {index} "
+            "balance mismatch"
+        )
+
+        require(
+            stage.commissions_cents >= 0,
+
+            f"Archived stage {index} "
+            "has negative commissions"
+        )
+
+        require(
+            stage.trade_count >= 0,
+
+            f"Archived stage {index} "
+            "has negative trade count"
+        )
+
+        if stage.started_at is not None:
+
+            require(
+                stage.started_at <= stage.ended_at,
+
+                f"Archived stage {index} "
+                "has invalid timestamps"
+            )
+
+    # Stage and lifetime withdrawal totals
+    # must agree.
+
+    archived_withdrawals = sum(
+        stage.gross_withdrawals_cents
+
+        for stage in account.stage_history
+    )
+
+    require(
+        archived_withdrawals
+        + account.gross_withdrawals_cents
+
+        == account.lifetime_gross_withdrawals_cents,
+
+        "Archived withdrawal totals mismatch"
+    )
+
+    archived_payout_count = sum(
+        stage.payout_count
+
+        for stage in account.stage_history
+    )
+
+    require(
+        archived_payout_count
+        + account.payout_count
+
+        == account.lifetime_payout_count,
+
+        "Archived payout counts mismatch"
+    )
+
+    # Cash flow records must remain chronological.
+
+    for previous, current in zip(
+        account.cash_flows,
+        account.cash_flows[1:]
+    ):
+
+        require(
+            previous.timestamp <= current.timestamp,
+
+            "Cash ledger is not chronological"
+        )
+
+    # Payout records must remain chronological.
+
+    for previous, current in zip(
+        account.payout_history,
+        account.payout_history[1:]
+    ):
+
+        require(
+            previous.timestamp <= current.timestamp,
+
+            "Payout history is not chronological"
+        )
+
+    # Archived stages cannot overlap.
+
+    for previous, current in zip(
+        account.stage_history,
+        account.stage_history[1:]
+    ):
+
+        if current.started_at is not None:
+
+            require(
+                previous.ended_at
+                <= current.started_at,
+
+                "Archived stages overlap"
+            )
+
+    if (
+        account.stage_history
+        and account.stage_started_at is not None
+    ):
+
+        require(
+            account.stage_history[-1].ended_at
+
+            <= account.stage_started_at,
+
+            "Current stage overlaps archive"
+        )

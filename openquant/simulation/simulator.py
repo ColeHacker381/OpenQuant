@@ -1,5 +1,10 @@
 from dataclasses import dataclass, field
 
+from .policies import (
+    StageSessionPolicies,
+    SessionStopReason
+)
+
 from datetime import (
     datetime,
     timedelta,
@@ -146,6 +151,14 @@ class SimulationResult:
 
     first_payout_elapsed_days: float | None
 
+    session_policy_skips: int = 0
+
+    sessions_stopped_by_trade_limit: int = 0
+
+    sessions_stopped_by_profit_target: int = 0
+
+    sessions_stopped_by_loss_limit: int = 0
+
     @property
     def net_cash_cents(self) -> int:
 
@@ -168,6 +181,14 @@ class SimulationCounters:
     authorization_rejections: int = 0
 
     risk_policy_skips: int = 0
+
+    session_policy_skips: int = 0
+
+    sessions_stopped_by_trade_limit: int = 0
+
+    sessions_stopped_by_profit_target: int = 0
+
+    sessions_stopped_by_loss_limit: int = 0
 
 def session_timestamps(
     start: datetime,
@@ -209,6 +230,10 @@ class AccountSimulator:
 
     activation_policy: ActivationPolicy = field(
         default_factory=ActivationPolicy
+    )
+
+    session_policies: StageSessionPolicies = field(
+        default_factory=StageSessionPolicies
     )
 
     def _can_continue(
@@ -297,18 +322,12 @@ class AccountSimulator:
 
             return
 
-        request = TradingRequest(
-            current=PositionExposure(),
+        request = (
+            _NEWS_TRADE_REQUEST
 
-            proposed=PositionExposure(
-                micro_contracts=1
-            ),
+            if opportunity.during_news
 
-            during_news=opportunity.during_news,
-
-            requires_overnight=False,
-
-            requires_weekend=False
+            else _NORMAL_TRADE_REQUEST
         )
 
         decision = lifecycle.authorize_trade(
@@ -475,11 +494,41 @@ class AccountSimulator:
             / (len(opportunities) + 1)
         )
 
+        session_policy = self.session_policies.for_stage(
+            lifecycle.account.stage
+        )
+
         for index, opportunity in enumerate(
             opportunities
         ):
 
-            if not lifecycle.account.is_active:
+            account = lifecycle.account
+
+            if not account.is_active:
+
+                break
+
+            reason = session_policy.stop_reason(
+                account
+            )
+
+            if reason is not None:
+
+                counters.session_policy_skips += (
+                    len(opportunities) - index
+                )
+
+                if reason is SessionStopReason.TRADE_LIMIT:
+
+                    counters.sessions_stopped_by_trade_limit += 1
+
+                elif reason is SessionStopReason.PROFIT_TARGET:
+
+                    counters.sessions_stopped_by_profit_target += 1
+
+                elif reason is SessionStopReason.LOSS_LIMIT:
+
+                    counters.sessions_stopped_by_loss_limit += 1
 
                 break
 
@@ -677,6 +726,54 @@ class AccountSimulator:
 
             first_payout_elapsed_days=(
                 first_payout_elapsed_days
+            ),
+
+            session_policy_skips=(
+                counters.session_policy_skips
+            ),
+
+            sessions_stopped_by_trade_limit=(
+                counters.sessions_stopped_by_trade_limit
+            ),
+
+            sessions_stopped_by_profit_target=(
+                counters.sessions_stopped_by_profit_target
+            ),
+
+            sessions_stopped_by_loss_limit=(
+                counters.sessions_stopped_by_loss_limit
             )
         )
 
+
+_STANDARD_EXPOSURE = PositionExposure()
+
+_SINGLE_MICRO_EXPOSURE = PositionExposure(
+    micro_contracts=1
+)
+
+
+_NORMAL_TRADE_REQUEST = TradingRequest(
+    current=_STANDARD_EXPOSURE,
+
+    proposed=_SINGLE_MICRO_EXPOSURE,
+
+    during_news=False,
+
+    requires_overnight=False,
+
+    requires_weekend=False
+)
+
+
+_NEWS_TRADE_REQUEST = TradingRequest(
+    current=_STANDARD_EXPOSURE,
+
+    proposed=_SINGLE_MICRO_EXPOSURE,
+
+    during_news=True,
+
+    requires_overnight=False,
+
+    requires_weekend=False
+)

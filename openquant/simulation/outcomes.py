@@ -148,21 +148,25 @@ class BernoulliOutcomeSource:
 
         rng = Random(seed)
 
+        winning_trade = TradeOpportunity(
+            self.reward_risk
+        )
+
+        losing_trade = TradeOpportunity(
+            Fraction(-1)
+        )
+
         while True:
 
             yield tuple(
-                TradeOpportunity(
-                    self.reward_risk
+                winning_trade
 
-                    if rng.random()
-                    < self.win_probability
+                if rng.random()
+                < self.win_probability
 
-                    else Fraction(-1)
-                )
+                else losing_trade
 
                 for _ in range(
                     self.trades_per_session
                 )
             )
-
-

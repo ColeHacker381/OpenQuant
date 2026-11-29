@@ -2,6 +2,10 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from copy import deepcopy
 
+from .accounting import (
+    audit_lifecycle_accounting
+)
+
 from datetime import time
 
 from .evaluation import expire_evaluation
@@ -1165,7 +1169,7 @@ def get_lifecycle_result(
         - account.purchased_at
     )
 
-    audit_payout_accounting(account)
+    audit_lifecycle_accounting(account)
 
     return LifecycleResult(
         account_id=account.account_id,
