@@ -70,3 +70,36 @@ __all__ += [
     "required_sample_size",
     "analyze_uncertainty"
 ]
+
+from .parameters import (
+    ParameterAxis,
+    ParameterCandidate,
+    ParameterSpace
+)
+
+from .optimization import (
+    SearchObjective,
+    SearchConstraints,
+    SearchStage,
+    SearchConfig,
+    CandidateEvaluation,
+    SearchStageResult,
+    SearchResult,
+    ConfirmationStatus,
+    ParameterSearch
+)
+
+__all__ += [
+    "ParameterAxis",
+    "ParameterCandidate",
+    "ParameterSpace",
+    "SearchObjective",
+    "SearchConstraints",
+    "SearchStage",
+    "SearchConfig",
+    "CandidateEvaluation",
+    "SearchStageResult",
+    "SearchResult",
+    "ConfirmationStatus",
+    "ParameterSearch"
+]
