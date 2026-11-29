@@ -147,3 +147,9 @@ __all__ += [
     "net_trade_expectancy_cents",
     "break_even_win_probability"
 ]
+
+from .parallel import ParallelConfig
+
+__all__ += [
+    "ParallelConfig"
+]

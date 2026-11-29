@@ -2,6 +2,10 @@ from dataclasses import dataclass, field
 from collections.abc import Iterator, Callable
 from time import perf_counter
 
+from dataclasses import field
+
+from .parallel import ParallelConfig, ordered_map
+
 from ..simulation.simulator import (
     AccountSimulator,
     SimulationConfig,
@@ -133,6 +137,18 @@ class MonteCarloRunner:
 
     config: MonteCarloConfig
 
+    execution: ParallelConfig = field(
+        default_factory=ParallelConfig,
+        compare=False
+    )
+
+    def __post_init__(self):
+        if not isinstance(self.execution, ParallelConfig):
+
+            raise TypeError(
+                "Invalid execution configuration"
+            )
+
     def preflight(self) -> ExperimentMetadata:
 
         simulator = self.simulator
@@ -207,13 +223,53 @@ class MonteCarloRunner:
                 simulation=result
             )
 
-    def iter_trials(
-        self
-    ) -> Iterator[TrialResult]:
+    def iter_trials(self):
 
         self.preflight()
 
-        yield from self._iter_trials()
+        indices = range(self.config.trials)
+
+        if not self.execution.enabled:
+
+            for trial_index in indices:
+
+                yield self._run_trial(
+                    trial_index
+                )
+
+            return
+
+        yield from ordered_map(
+            _execute_monte_carlo_trial,
+
+            indices,
+
+            self.execution,
+
+            initializer=_initialize_monte_carlo_worker,
+
+            initargs=(self,)
+        )
+
+    def _run_trial(self, trial_index: int):
+
+        seed = self.config.seed_plan.seed_for(
+            trial_index
+        )
+
+        result = self.simulator.run(
+            seed=seed,
+
+            account_id=f"trial_{trial_index:08d}"
+        )
+
+        return TrialResult(
+            trial_index=trial_index,
+
+            seed=seed,
+
+            simulation=result
+        )
 
     def run(
         self,
@@ -251,4 +307,27 @@ class MonteCarloRunner:
 
             elapsed_seconds=elapsed
         )
+
+
+_worker_runner = None
+
+
+def _initialize_monte_carlo_worker(runner):
+
+    global _worker_runner
+
+    _worker_runner = runner
+
+
+def _execute_monte_carlo_trial(trial_index: int):
+
+    if _worker_runner is None:
+
+        raise RuntimeError(
+            "Monte Carlo worker has not been initialized"
+        )
+
+    return _worker_runner._run_trial(
+        trial_index
+    )
 

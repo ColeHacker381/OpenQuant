@@ -3,6 +3,7 @@ from enum import Enum
 from collections.abc import Callable
 from math import isfinite
 from time import perf_counter
+from .parallel import ParallelConfig
 
 from ..simulation.simulator import AccountSimulator
 
@@ -373,6 +374,8 @@ class ParameterSearch:
 
     funded_drawdown_cents: int | None = None
 
+    execution: ParallelConfig = ParallelConfig()
+
     def __post_init__(self):
 
         if self.space.size > self.config.maximum_candidates:
@@ -408,11 +411,15 @@ class ParameterSearch:
 
             config=MonteCarloConfig(
                 trials=seed_plan.trial_count,
+
                 base_seed=seed_plan.base_seed,
+
                 allow_approximations=(
                     self.config.allow_approximations
                 )
-            )
+            ),
+
+            execution=self.execution
         )
 
         experiment = runner.run()

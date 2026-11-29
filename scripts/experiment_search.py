@@ -1,5 +1,6 @@
 from dataclasses import replace
 import argparse
+from openquant.research import ParallelConfig
 
 from scripts.experiment_lifecycle import (
     build_revision,
@@ -189,7 +190,24 @@ def main():
         action="store_true"
     )
 
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=1
+    )
+
+    parser.add_argument(
+        "--chunk-size",
+        type=int,
+        default=64
+    )
+
     args = parser.parse_args()
+
+    execution = ParallelConfig(
+        workers=args.workers,
+        chunk_size=args.chunk_size
+    )
 
     revision = build_revision()
 
@@ -241,7 +259,8 @@ def main():
             )
         ),
 
-        funded_drawdown_cents=100_000
+        funded_drawdown_cents=100_000,
+        execution=execution
     )
 
     print("OPENQUANT PARAMETER SEARCH")

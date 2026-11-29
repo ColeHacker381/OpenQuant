@@ -1,4 +1,5 @@
 import argparse
+from openquant.research import ParallelConfig
 
 from dataclasses import replace
 from fractions import Fraction
@@ -363,7 +364,24 @@ def main():
         default=None
     )
 
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=1
+    )
+
+    parser.add_argument(
+        "--chunk-size",
+        type=int,
+        default=64
+    )
+
     args = parser.parse_args()
+
+    execution = ParallelConfig(
+        workers=args.workers,
+        chunk_size=args.chunk_size
+    )
 
     trials = (
         args.trials
@@ -403,7 +421,8 @@ def main():
             allow_approximations=True
         ),
 
-        funded_drawdown_cents=drawdown
+        funded_drawdown_cents=drawdown,
+        execution=execution
     )
 
     print("OPENQUANT ECONOMIC SENSITIVITY")

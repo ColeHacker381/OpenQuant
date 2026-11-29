@@ -3,6 +3,7 @@ from fractions import Fraction
 from collections.abc import Callable
 from math import isfinite
 from time import perf_counter
+from .parallel import ParallelConfig
 
 from ..simulation.simulator import AccountSimulator
 
@@ -248,6 +249,8 @@ class SensitivityRunner:
 
     confidence: float = 0.95
 
+    execution: ParallelConfig = ParallelConfig()
+
     def __post_init__(self):
 
         if not isinstance(self.reference, SensitivityScenario):
@@ -306,7 +309,10 @@ class SensitivityRunner:
 
         experiment = MonteCarloRunner(
             simulator=simulator,
-            config=self.config
+
+            config=self.config,
+
+            execution=self.execution
         ).run()
 
         stats = summarize_experiment(
