@@ -159,6 +159,14 @@ class SimulationResult:
 
     sessions_stopped_by_loss_limit: int = 0
 
+    funded_activated_at: datetime | None = None
+
+    days_to_funding: float | None = None
+
+    acquisition_expenses_cents: int | None = None
+
+    opportunities_available: int = 0
+
     @property
     def net_cash_cents(self) -> int:
 
@@ -189,6 +197,8 @@ class SimulationCounters:
     sessions_stopped_by_profit_target: int = 0
 
     sessions_stopped_by_loss_limit: int = 0
+
+    opportunities_available: int = 0
 
 def session_timestamps(
     start: datetime,
@@ -468,6 +478,7 @@ class AccountSimulator:
         counters: SimulationCounters
     ) -> None:
 
+        counters.opportunities_available += len(opportunities)
         session_id = timestamp.date().isoformat()
 
         processed = lifecycle.process(
@@ -600,6 +611,22 @@ class AccountSimulator:
             strict=self.config.strict
         )
 
+        funded_activated_at = None
+
+        acquisition_expenses_cents = None
+
+        if lifecycle.account.stage is AccountStage.FUNDED:
+
+            funded_activated_at = lifecycle.clock
+
+            acquisition_expenses_cents = (
+                lifecycle.account.total_cash_expenses_cents
+            )
+
+        elif lifecycle.account.stage is AccountStage.LIVE:
+
+            acquisition_expenses_cents = 0
+
         counters = SimulationCounters()
 
         source = iter(
@@ -652,6 +679,17 @@ class AccountSimulator:
 
             counters.sessions_consumed += 1
 
+            if (
+                lifecycle.account.stage is AccountStage.FUNDED
+                and funded_activated_at is None
+            ):
+
+                funded_activated_at = lifecycle.clock
+
+                acquisition_expenses_cents = (
+                    lifecycle.account.total_cash_expenses_cents
+                )
+
             self._run_session(
                 lifecycle,
 
@@ -694,6 +732,23 @@ class AccountSimulator:
                 )
 
                 break
+
+        if acquisition_expenses_cents is None:
+
+            acquisition_expenses_cents = (
+                lifecycle.account.total_cash_expenses_cents
+            )
+
+        days_to_funding = (
+            (
+                funded_activated_at
+                - lifecycle.account.purchased_at
+            ).total_seconds() / 86_400
+
+            if funded_activated_at is not None
+
+            else None
+)
 
         return SimulationResult(
             seed=seed,
@@ -742,6 +797,16 @@ class AccountSimulator:
 
             sessions_stopped_by_loss_limit=(
                 counters.sessions_stopped_by_loss_limit
+            ),
+
+            funded_activated_at=funded_activated_at,
+
+            days_to_funding=days_to_funding,
+
+            acquisition_expenses_cents=acquisition_expenses_cents,
+
+            opportunities_available=(
+                counters.opportunities_available
             )
         )
 
