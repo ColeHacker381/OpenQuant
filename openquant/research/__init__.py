@@ -153,3 +153,30 @@ from .parallel import ParallelConfig
 __all__ += [
     "ParallelConfig"
 ]
+
+
+from .persistence import (
+    ExperimentPersistenceError,
+    ExperimentRecord,
+    ExperimentDatabase,
+    EnvironmentMetadata,
+    capture_environment,
+    encode_snapshot,
+    unpack_snapshot,
+    snapshot_fingerprint,
+    build_experiment_record,
+    archive_monte_carlo
+)
+
+__all__ += [
+    "ExperimentPersistenceError",
+    "ExperimentRecord",
+    "ExperimentDatabase",
+    "EnvironmentMetadata",
+    "capture_environment",
+    "encode_snapshot",
+    "unpack_snapshot",
+    "snapshot_fingerprint",
+    "build_experiment_record",
+    "archive_monte_carlo"
+]
