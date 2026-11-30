@@ -98,6 +98,8 @@ class MonteCarloResult:
         compare=False
     )
 
+    configuration_fingerprint: str | None = None
+
     @property
     def trial_count(self) -> int:
 
@@ -148,6 +150,18 @@ class MonteCarloRunner:
             raise TypeError(
                 "Invalid execution configuration"
             )
+
+    def configuration_fingerprint(self) -> str:
+
+        # Local import avoids a circular dependency
+        # between monte_carlo and persistence.
+
+        from .persistence import snapshot_fingerprint
+
+        return snapshot_fingerprint({
+            "simulator": self.simulator,
+            "monte_carlo": self.config
+        })
 
     def preflight(self) -> ExperimentMetadata:
 
@@ -286,6 +300,10 @@ class MonteCarloRunner:
 
         results = []
 
+        configuration_fingerprint = (
+            self.configuration_fingerprint()
+        )
+
         for trial in self._iter_trials():
 
             results.append(trial)
@@ -300,12 +318,23 @@ class MonteCarloRunner:
 
         elapsed = perf_counter() - started
 
+        if (
+            self.configuration_fingerprint()
+            != configuration_fingerprint
+        ):
+
+            raise RuntimeError(
+                "Experiment configuration changed during execution"
+            )
+
         return MonteCarloResult(
             metadata=metadata,
 
             trials=tuple(results),
 
-            elapsed_seconds=elapsed
+            elapsed_seconds=elapsed,
+
+            configuration_fingerprint=configuration_fingerprint
         )
 
 

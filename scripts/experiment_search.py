@@ -2,6 +2,11 @@ from dataclasses import replace
 import argparse
 from openquant.research import ParallelConfig
 
+from openquant.research import (
+    ExperimentDatabase,
+    archive_optimization
+)
+
 from scripts.experiment_lifecycle import (
     build_revision,
     build_simulator
@@ -191,6 +196,11 @@ def main():
     )
 
     parser.add_argument(
+        "--save",
+        action="store_true"
+    )
+
+    parser.add_argument(
         "--workers",
         type=int,
         default=1
@@ -274,6 +284,33 @@ def main():
     result = search.run(
         on_progress=progress
     )
+
+    if args.save:
+
+        record = archive_optimization(
+            name="Synthetic account policy search",
+
+            search=search,
+
+            result=result,
+
+            base_simulator=base,
+
+            factory_description=(
+                "scripts.experiment_search.build_factory"
+            ),
+
+            tags=("optimization", "synthetic"),
+
+            notes=(
+                "Hypothetical market performance. "
+                "Not empirical strategy validation."
+            )
+        )
+
+        path = ExperimentDatabase().save(record)
+
+        print(f"\nExperiment archived: {path}")
 
     for stage in result.stages:
 

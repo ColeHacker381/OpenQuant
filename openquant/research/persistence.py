@@ -354,6 +354,32 @@ class ExperimentRecord:
             )
         }
 
+    @property
+    def experiment_type(self) -> str:
+
+        payload = self.payload
+
+        if "experiment_type" in payload:
+
+            return payload["experiment_type"]
+
+        # Backward compatibility with existing archives.
+
+        results = unpack_snapshot(
+            payload["results"]
+        )
+
+        if "statistics" in results:
+            return "monte_carlo"
+
+        if "sensitivity" in results:
+            return "sensitivity"
+
+        if "optimization" in results:
+            return "optimization"
+
+        return "generic"
+
 
 def build_experiment_record(
     *,
@@ -364,8 +390,18 @@ def build_experiment_record(
     raw_trials=None,
     tags: tuple[str, ...] = (),
     notes: str = "",
-    repository: Path | None = None
+    repository: Path | None = None,
+    experiment_type: str = "generic"
 ) -> ExperimentRecord:
+
+    if (
+        not isinstance(experiment_type, str)
+        or not experiment_type.strip()
+    ):
+
+        raise ValueError(
+            "Experiment type cannot be empty"
+        )
 
     if not isinstance(name, str) or not name.strip():
 
@@ -433,7 +469,9 @@ def build_experiment_record(
 
         "results": encode_snapshot(results),
 
-        "raw_trials": encode_snapshot(raw_trials)
+        "raw_trials": encode_snapshot(raw_trials),
+
+        "experiment_type": experiment_type
     }
 
     return ExperimentRecord.create(payload)
@@ -448,7 +486,8 @@ def archive_monte_carlo(
     bootstrap: BootstrapConfig = BootstrapConfig(),
     tags: tuple[str, ...] = (),
     notes: str = "",
-    repository: Path | None = None
+    repository: Path | None = None,
+    experiment_type="monte_carlo"
 ) -> ExperimentRecord:
 
     if type(include_raw_trials) is not bool:
@@ -512,6 +551,26 @@ def archive_monte_carlo(
         "monte_carlo": runner.config
     }
 
+    expected_fingerprint = snapshot_fingerprint(
+        configuration
+    )
+
+    if experiment.configuration_fingerprint is None:
+
+        raise ExperimentPersistenceError(
+            "Experiment is missing configuration provenance"
+        )
+
+    if (
+        experiment.configuration_fingerprint
+        != expected_fingerprint
+    ):
+
+        raise ExperimentPersistenceError(
+            "Experiment configuration fingerprint "
+            "does not match runner"
+        )
+
     results = {
         "trial_count": experiment.trial_count,
 
@@ -547,7 +606,9 @@ def archive_monte_carlo(
 
         notes=notes,
 
-        repository=repository
+        repository=repository,
+
+        experiment_type=experiment_type
     )
 
 def validate_experiment_id(experiment_id: str) -> None:
@@ -933,5 +994,83 @@ def unpack_snapshot(value):
 
     raise ExperimentPersistenceError(
         f"Unknown snapshot kind: {kind}"
+    )
+
+
+def archive_optimization(
+    name,
+    search,
+    result,
+    *,
+    base_simulator,
+    factory_description: str,
+    tags: tuple[str, ...] = (),
+    notes: str = ""
+) -> ExperimentRecord:
+
+    return build_experiment_record(
+        name=name,
+
+        experiment_type="optimization",
+
+        configuration={
+            "base_simulator": base_simulator,
+            "parameter_space": search.space,
+            "search_config": search.config,
+            "funded_drawdown_cents": (
+                search.funded_drawdown_cents
+            ),
+            "factory_description": factory_description
+        },
+
+        results={
+            "optimization": result
+        },
+
+        execution=search.execution,
+
+        tags=tags,
+
+        notes=notes
+    )
+
+
+def archive_sensitivity(
+    name,
+    runner,
+    result,
+    *,
+    base_simulator,
+    factory_description: str,
+    tags: tuple[str, ...] = (),
+    notes: str = ""
+) -> ExperimentRecord:
+
+    return build_experiment_record(
+        name=name,
+
+        experiment_type="sensitivity",
+
+        configuration={
+            "base_simulator": base_simulator,
+            "reference": runner.reference,
+            "scenarios": runner.scenarios,
+            "monte_carlo": runner.config,
+            "confidence": runner.confidence,
+            "funded_drawdown_cents": (
+                runner.funded_drawdown_cents
+            ),
+            "factory_description": factory_description
+        },
+
+        results={
+            "sensitivity": result
+        },
+
+        execution=runner.execution,
+
+        tags=tags,
+
+        notes=notes
     )
 

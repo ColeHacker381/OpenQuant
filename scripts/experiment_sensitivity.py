@@ -1,6 +1,11 @@
 import argparse
 from openquant.research import ParallelConfig
 
+from openquant.research import (
+    ExperimentDatabase,
+    archive_sensitivity
+)
+
 from dataclasses import replace
 from fractions import Fraction
 
@@ -354,6 +359,11 @@ def main():
     )
 
     parser.add_argument(
+        "--save",
+        action="store_true"
+    )
+
+    parser.add_argument(
         "--joint",
         action="store_true"
     )
@@ -439,6 +449,28 @@ def main():
     result = runner.run(
         on_progress=progress
     )
+
+    if args.save:
+
+        record = archive_sensitivity(
+            name="Reference policy sensitivity",
+
+            runner=runner,
+
+            result=result,
+
+            base_simulator=base,
+
+            factory_description=(
+                "scripts.experiment_sensitivity.build_factory"
+            ),
+
+            tags=("sensitivity", "synthetic")
+        )
+
+        path = ExperimentDatabase().save(record)
+
+        print(f"\nExperiment archived: {path}")
 
     print("\n" + "=" * 90)
 

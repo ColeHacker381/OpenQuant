@@ -180,3 +180,22 @@ __all__ += [
     "build_experiment_record",
     "archive_monte_carlo"
 ]
+
+from .persistence import (
+    archive_optimization,
+    archive_sensitivity
+)
+
+from .archive_reporting import (
+    ArchiveSummary,
+    summarize_archive,
+    format_archive_summary
+)
+
+__all__ += [
+    "archive_optimization",
+    "archive_sensitivity",
+    "ArchiveSummary",
+    "summarize_archive",
+    "format_archive_summary"
+]

@@ -1,5 +1,12 @@
 import argparse
 
+from pprint import pprint
+
+from openquant.research import (
+    summarize_archive,
+    format_archive_summary
+)
+
 from pathlib import Path
 
 from scripts.experiment_lifecycle import (
@@ -159,36 +166,66 @@ def list_experiments(database, tag=None):
     if not records:
 
         print("No matching experiments.")
-
         return
 
     print("OPENQUANT EXPERIMENT DATABASE")
 
-    print("=" * 100)
+    print("=" * 112)
+
+    print(
+        f"{'ID':<32} "
+        f"{'Name':<30} "
+        f"{'Type':<15} "
+        f"{'Cash EV':>12} "
+        f"{'Trials':>10}"
+    )
+
+    print("-" * 112)
 
     for record in records:
 
-        results = unpack_snapshot(
-            record.payload["results"]
-        )
-
-        statistics = results["statistics"]
-
-        ev = statistics["economics"][
-            "expected_net_cash_cents"
-        ]
+        summary = summarize_archive(record)
 
         print(
-            f"{record.experiment_id} "
-            f"{record.name:<30} "
-            f"{money(ev):>12} "
-            f"{results['trial_count']:>8,} trials"
+            format_archive_summary(summary)
         )
-
 
 def show_experiment(database, experiment_id):
 
     record = database.get(experiment_id)
+
+    if record.experiment_type != "monte_carlo":
+
+        summary = summarize_archive(record)
+
+        print(record.name)
+        print("=" * 72)
+
+        print(f"ID: {record.experiment_id}")
+
+        print(f"Type: {record.experiment_type}")
+
+        print(f"Trials: {summary.trial_count}")
+
+        print(f"Cash EV: {money(summary.cash_ev_cents)}")
+
+        print(f"Status: {summary.status or 'N/A'}")
+
+        print(f"Notes: {record.payload['notes']}")
+
+        print("Integrity verification: PASSED")
+
+        print("\nARCHIVED RESULTS")
+
+        pprint(
+            unpack_snapshot(
+                record.payload["results"]
+            ),
+            sort_dicts=False,
+            depth=4
+        )
+
+        return
 
     payload = record.payload
 
