@@ -1,5 +1,8 @@
 data/experiments/*.json
 data/experiments/.experiment-*.tmp
+data/market/raw/
+data/market/processed/
+data/market/metadata/
 
 # Python
 __pycache__/
