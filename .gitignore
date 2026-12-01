@@ -3,6 +3,7 @@ data/experiments/.experiment-*.tmp
 data/market/raw/
 data/market/processed/
 data/market/metadata/
+data/research/plots/
 
 # Python
 __pycache__/

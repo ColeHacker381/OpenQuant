@@ -47,7 +47,8 @@ def build_lifecycle(
     *,
     drawdown_type,
     drawdown_amount,
-    daily_loss=None
+    daily_loss=None,
+    strict=True
 ):
 
     drawdown = DrawdownRules(
@@ -113,7 +114,7 @@ def build_lifecycle(
 
         require_verified=False,
 
-        strict=True
+        strict=strict
     )
 
     lifecycle.process(
@@ -275,6 +276,7 @@ def print_account(
         )
 
 
+
 def main():
 
     config = build_config()
@@ -348,7 +350,9 @@ def main():
 
                         drawdown_type=drawdown_type,
 
-                        drawdown_amount=distance
+                        drawdown_amount=distance,
+                        
+                        strict=True
                     )
 
                     result = apply_trade_equity_trace(
