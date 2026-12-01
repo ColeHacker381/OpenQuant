@@ -116,3 +116,38 @@ __all__ += [
     "detect_setup",
     "iter_setups"
 ]
+
+from .brackets import (
+    TargetMode,
+    TargetAnchor,
+    BracketConfig,
+    BracketGeometry,
+    BracketPlan,
+    BracketRejection,
+    BracketResolution,
+    PlanResult,
+    BRACKET_FIXED,
+    BRACKET_FIXED_RATIO,
+    BRACKET_ADAPTIVE,
+    plan_bracket,
+    resolve_bracket,
+    generate_adaptive_plans
+)
+
+
+__all__ += [
+    "TargetMode",
+    "TargetAnchor",
+    "BracketConfig",
+    "BracketGeometry",
+    "BracketPlan",
+    "BracketRejection",
+    "BracketResolution",
+    "PlanResult",
+    "BRACKET_FIXED",
+    "BRACKET_FIXED_RATIO",
+    "BRACKET_ADAPTIVE",
+    "plan_bracket",
+    "resolve_bracket",
+    "generate_adaptive_plans"
+]
