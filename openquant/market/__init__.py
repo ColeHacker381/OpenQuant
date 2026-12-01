@@ -41,3 +41,53 @@ __all__ += [
     "audit_dataset",
     "save_audit_report"
 ]
+
+from .exchange_calendar import (
+    ExchangeSession,
+    build_exchange_sessions
+)
+
+from .continuous import (
+    ContinuousIndexError,
+    build_continuous_index
+)
+
+__all__ += [
+    "ExchangeSession",
+    "build_exchange_sessions",
+    "ContinuousIndexError",
+    "build_continuous_index"
+]
+
+from .aggregation import (
+    CandleSeries,
+    CandleGap,
+    CoverageReport,
+    aggregate_candles,
+    measure_coverage,
+    floor_timestamp
+)
+
+from .dataset import (
+    HistoricalDataset,
+    HistoricalDatasetError,
+    HistoricalSession,
+    SessionWindow,
+    DatasetPartitions,
+    partition_dates
+)
+
+__all__ += [
+    "CandleSeries",
+    "CandleGap",
+    "CoverageReport",
+    "aggregate_candles",
+    "measure_coverage",
+    "floor_timestamp",
+    "HistoricalDataset",
+    "HistoricalDatasetError",
+    "HistoricalSession",
+    "SessionWindow",
+    "DatasetPartitions",
+    "partition_dates"
+]
