@@ -53,3 +53,21 @@ __all__ += [
     "size_position",
     "contract_limit_for"
 ]
+
+from .replay import (
+    ReplayStatus,
+    ReplaySettings,
+    ReplayResult,
+    ExitDecision,
+    evaluate_exit,
+    replay_trade
+)
+
+__all__ += [
+    "ReplayStatus",
+    "ReplaySettings",
+    "ReplayResult",
+    "ExitDecision",
+    "evaluate_exit",
+    "replay_trade"
+]
