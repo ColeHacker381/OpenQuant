@@ -446,6 +446,17 @@ class HistoricalLifecycleRunner:
 
         for opportunity in day.opportunities:
 
+            if opportunity.submitted_at < busy_until:
+
+                results.append(
+                    OpportunityResult(
+                        opportunity,
+                        OpportunityStatus.POSITION_BUSY
+                    )
+                )
+
+                continue
+
             account = lifecycle.account
 
             if not account.is_active:
@@ -454,17 +465,6 @@ class HistoricalLifecycleRunner:
                     OpportunityResult(
                         opportunity,
                         OpportunityStatus.ACCOUNT_INACTIVE
-                    )
-                )
-
-                continue
-
-            if opportunity.submitted_at < busy_until:
-
-                results.append(
-                    OpportunityResult(
-                        opportunity,
-                        OpportunityStatus.POSITION_BUSY
                     )
                 )
 
