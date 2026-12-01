@@ -378,8 +378,49 @@ class CausalLifecycleRunner(HistoricalLifecycleRunner):
 
             target_distance_ticks=(
                 opportunity.target_distance_ticks
-            )
+            ),
+
+            anchored_target=opportunity.anchored_target
         )
+
+        def validate_entry():
+
+            current = lifecycle.account
+
+            if (
+                not current.is_active
+                or current.session_locked
+            ):
+                return False
+
+            current_policy = (
+                self.session_policies.for_stage(
+                    current.stage
+                )
+            )
+
+            if (
+                current_policy.stop_reason(current)
+                is not None
+            ):
+                return False
+
+            current_sizing = self._size(
+                current,
+                opportunity
+            )
+
+            if (
+                not current_sizing.can_trade
+                or current_sizing.quantity < request.quantity
+            ):
+                return False
+
+            return self._authorize(
+                lifecycle,
+                opportunity,
+                request.quantity
+            ).allowed
 
         submitted = IncrementalExecution(
             lifecycle,
@@ -394,7 +435,15 @@ class CausalLifecycleRunner(HistoricalLifecycleRunner):
 
             extrema_order=self.extrema_order,
 
-            flatten_at=flatten_at
+            flatten_at=flatten_at,
+
+            entry_validator=(
+                validate_entry
+
+                if opportunity.anchored_target is not None
+
+                else None
+            )
         )
 
         # Placeholder until the accepted order
@@ -442,7 +491,10 @@ class CausalLifecycleRunner(HistoricalLifecycleRunner):
                 OpportunityStatus.ENTRY_TIMEOUT,
 
             IncrementalStatus.CANCELLED:
-                OpportunityStatus.CANCELLED
+                OpportunityStatus.CANCELLED,
+
+            IncrementalStatus.ENTRY_REJECTED:
+                OpportunityStatus.ENTRY_REJECTED,
         }
 
         if execution.status not in statuses:
@@ -457,7 +509,9 @@ class CausalLifecycleRunner(HistoricalLifecycleRunner):
 
             status=statuses[execution.status],
 
-            sizing=sizing
+            sizing=sizing,
+
+            entry_rejection=execution.entry_rejection
         )
 
 
@@ -554,7 +608,9 @@ class CausalLifecycleRunner(HistoricalLifecycleRunner):
 
                 status=execution.status,
 
-                trade=execution.trade
+                trade=execution.trade,
+
+                entry_rejection=execution.entry_rejection
             )
 
             execution = None
@@ -710,7 +766,11 @@ class CausalLifecycleRunner(HistoricalLifecycleRunner):
                     intent.target_distance_ticks
                 ),
 
-                window=window.name
+                window=window.name,
+
+                anchored_target=intent.anchored_target,
+
+
             )
 
             # 6. Authorize and submit without

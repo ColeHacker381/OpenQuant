@@ -65,7 +65,9 @@ def generate_opportunities(
                     intent.target_distance_ticks
                 ),
 
-                window=window.name
+                window=window.name,
+
+                anchored_target=intent.anchored_target
             )
         )
 

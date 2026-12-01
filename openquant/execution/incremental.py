@@ -1,5 +1,6 @@
 from datetime import timedelta
 from enum import Enum
+from .orders import TradeRequest, EntryRejection
 
 from ..market.models import normalize_timestamp
 
@@ -61,6 +62,8 @@ class IncrementalStatus(str, Enum):
 
     UNRESOLVED = "unresolved"
 
+    ENTRY_REJECTED = "entry_rejected"
+
 
 class IncrementalExecutionError(ValueError):
 
@@ -79,7 +82,8 @@ class IncrementalExecution:
         extrema_order: ExtremaOrder = (
             ExtremaOrder.FAVORABLE_FIRST
         ),
-        flatten_at=None
+        flatten_at=None,
+        entry_validator=None
     ):
 
         if not isinstance(request, TradeRequest):
@@ -130,6 +134,18 @@ class IncrementalExecution:
                 )
 
         self.flatten_at = flatten_at
+
+        if (
+            entry_validator is not None
+            and not callable(entry_validator)
+        ):
+            raise TypeError(
+                "Entry validator must be callable"
+            )
+
+        self.entry_validator = entry_validator
+
+        self.entry_rejection: EntryRejection | None = None
 
         account = lifecycle.account
 
@@ -344,11 +360,28 @@ class IncrementalExecution:
 
             self._finish(
                 IncrementalStatus.CANCELLED,
-
                 bar.timestamp
             )
 
             return
+
+        # Optional account authorization recheck.
+        # This occurs before creating a position.
+
+        if (
+            self.entry_validator is not None
+            and not self.entry_validator()
+        ):
+
+            self._finish(
+                IncrementalStatus.CANCELLED,
+                bar.end_timestamp
+            )
+
+            return
+
+        # create_fill is a pure calculation.
+        # At this point it is only a proposed fill.
 
         entry = create_fill(
             self.config,
@@ -365,6 +398,24 @@ class IncrementalExecution:
 
             reason=FillReason.ENTRY
         )
+
+        rejection = self.request.entry_rejection(
+            entry.price_ticks
+        )
+
+        if rejection is not None:
+
+            self.entry_rejection = rejection
+
+            self._finish(
+                IncrementalStatus.ENTRY_REJECTED,
+                bar.end_timestamp
+            )
+
+            return
+
+        # Commit the modeled entry only after
+        # all pre-entry conditions are satisfied.
 
         self.position = Position(
             config=self.config,

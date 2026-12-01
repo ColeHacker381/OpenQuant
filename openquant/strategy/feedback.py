@@ -5,7 +5,8 @@ from typing import Protocol
 from ..execution import (
     ClosedTrade,
     IncrementalStatus,
-    TradeDirection
+    TradeDirection,
+    EntryRejection
 )
 
 from ..market.windows import ResolvedWindow
@@ -61,6 +62,8 @@ class ExecutionFeedback:
     status: IncrementalStatus
 
     trade: ClosedTrade | None = None
+
+    entry_rejection: EntryRejection | None = None
 
     @property
     def net_pnl_cents(self) -> int | None:

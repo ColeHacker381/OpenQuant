@@ -3,6 +3,7 @@ from datetime import date, datetime
 
 from ..market.instruments import require_integer
 from ..market.models import OHLCVBar, normalize_timestamp
+from .orders import AnchoredTarget
 
 from .enums import TradeDirection
 from .replay import validate_candles
@@ -21,6 +22,8 @@ class HistoricalOpportunity:
 
     window: str = "ny_am"
     during_news: bool = False
+
+    anchored_target: AnchoredTarget | None = None
 
     def __post_init__(self):
 
@@ -67,6 +70,15 @@ class HistoricalOpportunity:
         if type(self.during_news) is not bool:
 
             raise TypeError("Invalid news flag")
+
+        if (
+            self.anchored_target is not None
+            and not isinstance(
+                self.anchored_target,
+                AnchoredTarget
+            )
+        ):
+            raise TypeError("Invalid anchored target")
 
 
 @dataclass(frozen=True)

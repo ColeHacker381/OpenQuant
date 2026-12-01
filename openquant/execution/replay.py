@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
 from bisect import bisect_left
+from .orders import TradeRequest, EntryRejection
 
 from ..market.instruments import require_integer
 
@@ -40,6 +41,8 @@ class ReplayStatus(str, Enum):
     AMBIGUOUS = "ambiguous"
 
     OPEN_AT_DEADLINE = "open_at_deadline"
+
+    ENTRY_REJECTED = "entry_rejected"
 
 
 @dataclass(frozen=True)
@@ -88,6 +91,10 @@ class ReplayResult:
     missing_seconds_while_open: int = 0
 
     observed_bars: int = 0
+
+    entry_rejection: EntryRejection | None = None
+
+    entry_decision_at: datetime | None = None
 
     @property
     def closed(self) -> bool:
@@ -371,6 +378,22 @@ def replay_trade(
 
         reason=FillReason.ENTRY
     )
+
+    rejection = request.entry_rejection(
+        entry.price_ticks
+    )
+
+    if rejection is not None:
+
+        return ReplayResult(
+            status=ReplayStatus.ENTRY_REJECTED,
+
+            entry_wait_seconds=entry_wait,
+
+            entry_rejection=rejection,
+
+            entry_decision_at=first.end_timestamp
+        )
 
     position = Position(
         config=config,

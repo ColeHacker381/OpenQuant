@@ -62,6 +62,16 @@ class Position:
                 "Entry quantity differs from request"
             )
 
+        rejection = self.request.entry_rejection(
+            self.entry.price_ticks
+        )
+
+        if rejection is not None:
+            raise ValueError(
+                f"Infeasible entry geometry: "
+                f"{rejection.value}"
+            )
+
         if (
             self.entry.market_symbol
             != self.request.market_symbol
@@ -135,6 +145,12 @@ class Position:
     @property
     def target_price_ticks(self) -> int:
 
+        if self.request.anchored_target is not None:
+
+            return (
+                self.request.anchored_target.price_ticks
+            )
+
         return (
             self.entry_price_ticks
 
@@ -154,7 +170,7 @@ class Position:
     def potential_reward_cents(self) -> int:
 
         return self.instrument.pnl_cents(
-            self.request.target_distance_ticks,
+            self.target_distance_ticks,
             self.quantity
         )
 
@@ -192,6 +208,22 @@ class Position:
                 market_price_ticks
             ),
             self.quantity
+        )
+
+    @property
+    def target_distance_ticks(self) -> int:
+
+        return self.direction.sign * (
+            self.target_price_ticks
+            - self.entry_price_ticks
+        )
+
+    @property
+    def planned_reward_risk(self) -> Fraction:
+
+        return Fraction(
+            self.request.target_distance_ticks,
+            self.request.stop_distance_ticks
         )
 
 @dataclass(frozen=True)

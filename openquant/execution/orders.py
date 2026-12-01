@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from enum import Enum
 
 from ..market.instruments import require_integer
 
@@ -11,6 +12,80 @@ from .enums import (
     FillReason
 )
 
+class EntryRejection(str, Enum):
+
+    TARGET_REACHED = "target_reached"
+
+    TARGET_TOO_SMALL = "target_too_small"
+
+    REWARD_RISK_TOO_LOW = "reward_risk_too_low"
+
+
+@dataclass(frozen=True)
+class AnchoredTarget:
+
+    price_ticks: int
+
+    minimum_target_ticks: int = 1
+
+    minimum_reward_risk_bps: int = 0
+
+    def __post_init__(self):
+
+        require_integer(
+            self.price_ticks,
+            "Target price",
+            1
+        )
+
+        require_integer(
+            self.minimum_target_ticks,
+            "Minimum target distance",
+            1
+        )
+
+        require_integer(
+            self.minimum_reward_risk_bps,
+            "Minimum reward/risk",
+            0
+        )
+
+    def distance_ticks(
+        self,
+        direction: TradeDirection,
+        entry_price_ticks: int
+    ) -> int:
+
+        return direction.sign * (
+            self.price_ticks - entry_price_ticks
+        )
+
+    def rejection(
+        self,
+        direction: TradeDirection,
+        entry_price_ticks: int,
+        stop_distance_ticks: int
+    ) -> EntryRejection | None:
+
+        distance = self.distance_ticks(
+            direction,
+            entry_price_ticks
+        )
+
+        if distance <= 0:
+            return EntryRejection.TARGET_REACHED
+
+        if distance < self.minimum_target_ticks:
+            return EntryRejection.TARGET_TOO_SMALL
+
+        if (
+            distance * 10_000
+            < stop_distance_ticks
+            * self.minimum_reward_risk_bps
+        ):
+            return EntryRejection.REWARD_RISK_TOO_LOW
+
+        return None
 
 @dataclass(frozen=True)
 class TradeRequest:
@@ -26,6 +101,8 @@ class TradeRequest:
     stop_distance_ticks: int
 
     target_distance_ticks: int
+
+    anchored_target: AnchoredTarget | None = None
 
     def __post_init__(self):
 
@@ -71,6 +148,29 @@ class TradeRequest:
             self.target_distance_ticks,
             "Target distance",
             1
+        )
+
+        if (
+            self.anchored_target is not None
+            and not isinstance(
+                self.anchored_target,
+                AnchoredTarget
+            )
+        ):
+            raise TypeError("Invalid anchored target")
+
+    def entry_rejection(
+        self,
+        entry_price_ticks: int
+    ) -> EntryRejection | None:
+
+        if self.anchored_target is None:
+            return None
+
+        return self.anchored_target.rejection(
+            self.direction,
+            entry_price_ticks,
+            self.stop_distance_ticks
         )
 
 

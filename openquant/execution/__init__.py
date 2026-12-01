@@ -146,3 +146,13 @@ __all__ += [
     "IncrementalExecutionError",
     "IncrementalExecution"
 ]
+
+from .orders import (
+    AnchoredTarget,
+    EntryRejection
+)
+
+__all__ += [
+    "AnchoredTarget",
+    "EntryRejection"
+]

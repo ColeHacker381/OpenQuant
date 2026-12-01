@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 from enum import Enum
 
 from ..simulation.enums import AccountStatus
+from .orders import TradeRequest, EntryRejection
 
 from ..simulation.events import (
     SessionStarted,
@@ -82,6 +83,8 @@ class OpportunityStatus(str, Enum):
 
     CANCELLED = "cancelled"
 
+    ENTRY_REJECTED = "entry_rejected"
+
 
 @dataclass(frozen=True)
 class OpportunityResult:
@@ -93,6 +96,31 @@ class OpportunityResult:
     sizing: SizingResult | None = None
 
     execution: AccountReplayResult | None = None
+
+    entry_rejection: EntryRejection | None = None
+
+    @property
+    def planned_reward_risk(self):
+
+        from fractions import Fraction
+
+        return Fraction(
+            self.opportunity.target_distance_ticks,
+            self.opportunity.stop_distance_ticks
+        )
+
+    @property
+    def executed_reward_risk(self):
+
+        if self.execution is None:
+            return None
+
+        trade = self.execution.settled_trade
+
+        if trade is None:
+            return None
+
+        return trade.position.reward_risk
 
     @property
     def net_pnl_cents(self):
@@ -309,6 +337,13 @@ class HistoricalLifecycleRunner:
         opportunity,
         sizing
     ):
+
+        if opportunity.anchored_target is not None:
+
+            raise HistoricalRunError(
+                "Anchored account execution requires "
+                "CausalLifecycleRunner"
+            )
 
         request = TradeRequest(
             submitted_at=opportunity.submitted_at,

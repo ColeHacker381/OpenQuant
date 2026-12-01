@@ -151,3 +151,13 @@ __all__ += [
     "resolve_bracket",
     "generate_adaptive_plans"
 ]
+
+from .strategy import (
+    FPTStrategy,
+    intent_from_plan
+)
+
+__all__ += [
+    "FPTStrategy",
+    "intent_from_plan"
+]
