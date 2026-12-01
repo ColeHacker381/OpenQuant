@@ -80,6 +80,8 @@ class OpportunityStatus(str, Enum):
 
     ENTRY_TIMEOUT = "entry_timeout"
 
+    CANCELLED = "cancelled"
+
 
 @dataclass(frozen=True)
 class OpportunityResult:

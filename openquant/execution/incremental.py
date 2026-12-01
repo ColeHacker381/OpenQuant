@@ -78,7 +78,8 @@ class IncrementalExecution:
         settings: ReplaySettings = ReplaySettings(),
         extrema_order: ExtremaOrder = (
             ExtremaOrder.FAVORABLE_FIRST
-        )
+        ),
+        flatten_at=None
     ):
 
         if not isinstance(request, TradeRequest):
@@ -106,6 +107,29 @@ class IncrementalExecution:
         if deadline <= request.submitted_at:
 
             raise ValueError("Deadline precedes execution window")
+
+        if flatten_at is not None:
+
+            flatten_at = normalize_timestamp(flatten_at)
+
+            if flatten_at.microsecond != 0:
+
+                raise ValueError(
+                    "Flatten time must be second-aligned"
+                )
+
+            if not (
+                request.submitted_at
+                < flatten_at
+                < deadline
+            ):
+
+                raise ValueError(
+                    "Flatten time must be between "
+                    "submission and deadline"
+                )
+
+        self.flatten_at = flatten_at
 
         account = lifecycle.account
 
@@ -211,16 +235,25 @@ class IncrementalExecution:
         ) // SECOND
 
     @property
+    def entry_cutoff(self):
+
+        if self.flatten_at is not None:
+
+            return self.flatten_at
+
+        return self.exit_deadline
+
+    @property
     def entry_expiration(self):
 
         delay = self.settings.maximum_entry_delay_seconds
 
         if delay is None:
 
-            return self.exit_deadline
+            return self.entry_cutoff
 
         return min(
-            self.exit_deadline,
+            self.entry_cutoff,
 
             self.earliest_entry
             + timedelta(seconds=delay + 1)
@@ -270,7 +303,7 @@ class IncrementalExecution:
                 status = (
                     IncrementalStatus.NO_ENTRY
 
-                    if expiration == self.exit_deadline
+                    if expiration == self.entry_cutoff
 
                     else IncrementalStatus.ENTRY_TIMEOUT
                 )
@@ -539,6 +572,22 @@ class IncrementalExecution:
 
             return
 
+        if (
+            self.flatten_at is not None
+
+            and bar.timestamp >= self.flatten_at
+        ):
+
+            self._settle(
+                bar,
+
+                bar.open_ticks,
+
+                FillReason.SESSION_END
+            )
+
+            return
+
         decision = evaluate_exit(
             position,
 
@@ -737,3 +786,27 @@ class IncrementalExecution:
         self.observed_bars += 1
 
         self._process_open_bar(bar)
+
+    def cancel_pending(self, timestamp):
+
+        timestamp = normalize_timestamp(timestamp)
+
+        if not self.pending:
+
+            raise IncrementalExecutionError(
+                "Only pending orders can be cancelled"
+            )
+
+        if timestamp < self.clock:
+
+            raise IncrementalExecutionError(
+                "Cancellation precedes execution clock"
+            )
+
+        self.clock = timestamp
+
+        self._finish(
+            IncrementalStatus.CANCELLED,
+
+            timestamp
+        )
