@@ -29,3 +29,15 @@ __all__ = [
     "SessionConfig",
     "build_session"
 ]
+
+from .quality import (
+    DatasetQualityError,
+    audit_dataset,
+    save_audit_report
+)
+
+__all__ += [
+    "DatasetQualityError",
+    "audit_dataset",
+    "save_audit_report"
+]
