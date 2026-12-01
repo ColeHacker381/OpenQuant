@@ -71,3 +71,32 @@ __all__ += [
     "evaluate_exit",
     "replay_trade"
 ]
+
+from .equity_path import (
+    ExtremaOrder,
+    EquityPathError,
+    EquityMark,
+    TradeEquityTrace,
+    create_equity_mark,
+    build_trade_equity_trace
+)
+
+from .account_bridge import (
+    AccountReplayStatus,
+    AccountReplayError,
+    AccountReplayResult,
+    apply_trade_equity_trace
+)
+
+__all__ += [
+    "ExtremaOrder",
+    "EquityPathError",
+    "EquityMark",
+    "TradeEquityTrace",
+    "create_equity_mark",
+    "build_trade_equity_trace",
+    "AccountReplayStatus",
+    "AccountReplayError",
+    "AccountReplayResult",
+    "apply_trade_equity_trace"
+]
