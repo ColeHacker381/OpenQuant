@@ -90,3 +90,29 @@ __all__ += [
     "qualifies_level",
     "structure_directions"
 ]
+
+from .config import (
+    EntryMode,
+    EntryConfig
+)
+
+from .setups import (
+    SetupKind,
+    FPTSetup,
+    qualifies_entry,
+    classify_setup,
+    detect_setup,
+    iter_setups
+)
+
+
+__all__ += [
+    "EntryMode",
+    "EntryConfig",
+    "SetupKind",
+    "FPTSetup",
+    "qualifies_entry",
+    "classify_setup",
+    "detect_setup",
+    "iter_setups"
+]

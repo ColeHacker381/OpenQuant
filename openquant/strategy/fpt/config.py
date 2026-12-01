@@ -194,6 +194,43 @@ class StructureConfig:
                     f"{name} must be boolean"
                 )
 
+class EntryMode(str, Enum):
+
+    DISPLACEMENT = "displacement"
+
+    STRUCTURE = "structure"
+
+    EITHER = "either"
+
+    BOTH = "both"
+
+
+@dataclass(frozen=True)
+class EntryConfig:
+
+    mode: EntryMode = EntryMode.BOTH
+
+    allow_continuation_technical: bool = True
+
+    allow_reversion: bool = True
+
+    def __post_init__(self):
+
+        if not isinstance(self.mode, EntryMode):
+
+            raise TypeError("Invalid entry mode")
+
+        for name in (
+            "allow_continuation_technical",
+            "allow_reversion"
+        ):
+
+            if type(getattr(self, name)) is not bool:
+
+                raise TypeError(
+                    f"{name} must be boolean"
+                )
+
 @dataclass(frozen=True)
 class FPTConfig:
 
@@ -215,6 +252,10 @@ class FPTConfig:
 
     structure: StructureConfig = field(
         default_factory=StructureConfig
+    )
+
+    entry: EntryConfig = field(
+        default_factory=EntryConfig
     )
 
     def __post_init__(self):
@@ -242,6 +283,15 @@ class FPTConfig:
 
             raise TypeError(
                 "Expected StructureConfig"
+            )
+
+        if not isinstance(
+            self.entry,
+            EntryConfig
+        ):
+
+            raise TypeError(
+                "Expected EntryConfig"
             )
 
         if not isinstance(
@@ -284,6 +334,12 @@ FPT_LEGACY = FPTConfig(
 
     opening=OpeningConfig(
         enabled=False
+    ),
+
+    entry=EntryConfig(
+        mode=EntryMode.BOTH,
+
+        allow_continuation_technical=True
     )
 )
 
@@ -301,5 +357,11 @@ FPT_UPDATED = FPTConfig(
         large_body_threshold_ticks=100,
 
         large_body_multiplier=2
+    ),
+
+    entry=EntryConfig(
+        mode=EntryMode.EITHER,
+
+        allow_continuation_technical=False
     )
 )
