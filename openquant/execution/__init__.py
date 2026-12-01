@@ -134,3 +134,15 @@ __all__ += [
     "HistoricalRunResult",
     "HistoricalLifecycleRunner"
 ]
+
+from .incremental import (
+    IncrementalStatus,
+    IncrementalExecutionError,
+    IncrementalExecution
+)
+
+__all__ += [
+    "IncrementalStatus",
+    "IncrementalExecutionError",
+    "IncrementalExecution"
+]
