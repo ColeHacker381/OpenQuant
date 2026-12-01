@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from .costs import ExecutionCosts
 
 from ..market.instruments import (
     FuturesInstrument,
@@ -20,6 +21,8 @@ class ExecutionConfig:
     intrabar_policy: IntrabarPolicy = (
         IntrabarPolicy.STOP_FIRST
     )
+
+    costs: ExecutionCosts = ExecutionCosts()
 
     def __post_init__(self):
 
@@ -70,6 +73,12 @@ class ExecutionConfig:
             raise ValueError(
                 "Cross-instrument execution requires "
                 "explicit price proxy permission"
+            )
+
+        if not isinstance(self.costs, ExecutionCosts):
+
+            raise TypeError(
+                "Invalid execution cost configuration"
             )
 
     @property
