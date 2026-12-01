@@ -2,6 +2,12 @@ import argparse
 from dataclasses import replace
 from statistics import median
 
+from datetime import date
+
+from openquant.strategy.fpt import (
+    build_inspection_records
+)
+
 from openquant.strategy.fpt import (
     FPTStrategy,
     FPT_LEGACY,
@@ -118,6 +124,32 @@ def main():
     parser = argparse.ArgumentParser()
 
     parser.add_argument(
+        "--inspect-date",
+
+        type=date.fromisoformat,
+
+        help="Development trading date to inspect"
+    )
+
+    parser.add_argument(
+        "--inspect-window",
+
+        choices=(
+            "asia",
+            "london",
+            "ny_am",
+            "ny_pm",
+            "ny_am_control"
+        )
+    )
+
+    parser.add_argument(
+        "--save-chart",
+
+        help="Optional path for a chart image"
+    )
+
+    parser.add_argument(
         "--preset",
         choices=("legacy", "updated"),
         default="updated"
@@ -214,6 +246,21 @@ def main():
 
         parser.error("Invalid experiment parameters")
 
+    if (
+        (args.inspect_date is None)
+        != (args.inspect_window is None)
+    ):
+
+        parser.error(
+            "Specify both inspection date and window"
+        )
+
+    if args.save_chart and args.inspect_date is None:
+
+        parser.error(
+            "Chart export requires inspection arguments"
+        )
+
     try:
 
         fpt_config = replace(
@@ -267,7 +314,11 @@ def main():
         strategy = FPTStrategy(
             config=fpt_config,
 
-            bracket_policy=bracket_policy
+            bracket_policy=bracket_policy,
+
+            record_decisions=(
+                args.inspect_date is not None
+            )
         )
 
         instances.append(strategy)
@@ -320,6 +371,17 @@ def main():
         dates = (
             dataset.partitions().development[:args.days]
         )
+
+        if (
+            args.inspect_date is not None
+
+            and args.inspect_date not in dates
+        ):
+
+            parser.error(
+                "Inspection date must be in the "
+                "selected development dates"
+            )
 
         first = dataset.get_session(dates[0])
 
@@ -652,6 +714,112 @@ def main():
         assert not account.terminal_liquidation_pending
 
         assert account.unrealized_pnl_cents == 0
+
+        if args.inspect_date is not None:
+
+            from openquant.strategy.fpt.visualization import (
+                FPTInspector
+            )
+
+            import matplotlib.pyplot as plt
+
+            day_result = next(
+                (
+                    day
+
+                    for day in result.days
+
+                    if day.trading_date == args.inspect_date
+                ),
+
+                None
+            )
+
+            if day_result is None:
+
+                raise RuntimeError(
+                    "Account lifecycle did not reach "
+                    "the selected date"
+                )
+
+            strategy = next(
+                (
+                    instance
+
+                    for instance in instances
+
+                    if instance.window is not None
+
+                    and instance.window.trading_date
+                    == args.inspect_date
+
+                    and instance.window.name
+                    == args.inspect_window
+                ),
+
+                None
+            )
+
+            if strategy is None:
+
+                raise RuntimeError(
+                    "Selected window was not processed"
+                )
+
+            session = dataset.get_session(
+                args.inspect_date
+            )
+
+            causal_day = build_causal_day(
+                session,
+                specs
+            )
+
+            history = next(
+                history
+
+                for history in causal_day.windows
+
+                if history.window.name
+                == args.inspect_window
+            )
+
+            opportunities = tuple(
+                item
+
+                for item in day_result.opportunities
+
+                if item.opportunity.window
+                == args.inspect_window
+            )
+
+            records = build_inspection_records(
+                strategy.decisions,
+
+                opportunities
+            )
+
+            inspector = FPTInspector(
+                history,
+
+                records,
+
+                fpt_config,
+
+                flatten_lead_seconds=args.flatten_lead
+            )
+
+            if args.save_chart:
+
+                inspector.figure.savefig(
+                    args.save_chart,
+
+                    dpi=160,
+
+                    bbox_inches="tight"
+                )
+
+            plt.show()
 
     print(
         f"\nRuntime: "

@@ -791,7 +791,9 @@ def run_window(config, entry_price):
     strategy = FPTStrategy(
         FPT_UPDATED,
 
-        BRACKET_ADAPTIVE
+        BRACKET_ADAPTIVE,
+
+        record_decisions=True
     )
 
     risk = FixedRiskPolicy(5000)
@@ -895,3 +897,389 @@ def test_fpt_scheduler_preserves_rejection(config):
     assert not feedback.winning
 
     assert feedback.trade is None
+
+# ==================================================
+# Milestone 6.6 — Decision inspection
+# ==================================================
+
+from openquant.strategy.fpt import (
+    FPTDecision,
+    InspectionRecord,
+    build_inspection_records
+)
+
+
+def matching_decision(strategy, result):
+
+    return next(
+        decision
+
+        for decision in strategy.decisions
+
+        if decision.setup.timestamp
+        == result.opportunity.submitted_at
+    )
+
+
+def test_inspection_preserves_executed_trade(config):
+
+    result, strategy, lifecycle = run_window(
+        config,
+        BASE - 360
+    )
+
+    decision = matching_decision(
+        strategy,
+        result
+    )
+
+    records = build_inspection_records(
+        (decision,),
+        (result,)
+    )
+
+    assert len(records) == 1
+
+    record = records[0]
+
+    assert record.status == "executed"
+
+    assert record.trade is (
+        result.execution.settled_trade
+    )
+
+    assert record.plan.reward_risk == 3
+
+    assert record.trade.position.reward_risk == (
+        Fraction(13, 5)
+    )
+
+    assert record.decision.account is not None
+
+
+def test_inspection_preserves_entry_rejection(config):
+
+    result, strategy, lifecycle = run_window(
+        config,
+        BASE - 100
+    )
+
+    decision = matching_decision(
+        strategy,
+        result
+    )
+
+    record = build_inspection_records(
+        (decision,),
+        (result,)
+    )[0]
+
+    assert record.status == "entry_rejected"
+
+    assert record.rejection == "target_reached"
+
+    assert record.plan is not None
+
+    assert record.trade is None
+
+
+def test_inspection_preserves_plan_rejection(setup):
+
+    policy = replace(
+        BRACKET_ADAPTIVE,
+
+        minimum_reward_risk_bps=40_000
+    )
+
+    rejected = plan_bracket(
+        setup,
+
+        FPT_UPDATED,
+
+        policy
+    )
+
+    assert not rejected.accepted
+
+    decision = FPTDecision(
+        setup=setup,
+
+        result=rejected
+    )
+
+    record = build_inspection_records(
+        (decision,),
+        ()
+    )[0]
+
+    assert record.status == "plan_rejected"
+
+    assert record.rejection == "reward_risk_too_low"
+
+    assert record.plan is None
+
+    assert record.trade is None
+
+
+def test_inspection_rejects_missing_result(config):
+
+    result, strategy, lifecycle = run_window(
+        config,
+        BASE - 360
+    )
+
+    decision = matching_decision(
+        strategy,
+        result
+    )
+
+    with pytest.raises(
+        ValueError,
+
+        match="Missing execution result"
+    ):
+
+        build_inspection_records(
+            (decision,),
+            ()
+        )
+
+
+def test_inspection_rejects_duplicate_results(config):
+
+    result, strategy, lifecycle = run_window(
+        config,
+        BASE - 360
+    )
+
+    decision = matching_decision(
+        strategy,
+        result
+    )
+
+    with pytest.raises(
+        ValueError,
+
+        match="Duplicate opportunity"
+    ):
+
+        build_inspection_records(
+            (decision,),
+
+            (result, result)
+        )
+
+
+def test_inspection_rejects_duplicate_decisions(config):
+
+    result, strategy, lifecycle = run_window(
+        config,
+        BASE - 360
+    )
+
+    decision = matching_decision(
+        strategy,
+        result
+    )
+
+    with pytest.raises(
+        ValueError,
+
+        match="Duplicate FPT decision"
+    ):
+
+        build_inspection_records(
+            (decision, decision),
+
+            (result,)
+        )
+
+
+def test_inspection_rejects_modified_plan(config):
+
+    result, strategy, lifecycle = run_window(
+        config,
+        BASE - 360
+    )
+
+    decision = matching_decision(
+        strategy,
+        result
+    )
+
+    modified = replace(
+        result,
+
+        opportunity=replace(
+            result.opportunity,
+
+            target_distance_ticks=999
+        )
+    )
+
+    with pytest.raises(
+        ValueError,
+
+        match="Execution differs"
+    ):
+
+        build_inspection_records(
+            (decision,),
+
+            (modified,)
+        )
+
+
+def test_inspection_rejects_unmatched_results(config):
+
+    result, strategy, lifecycle = run_window(
+        config,
+        BASE - 360
+    )
+
+    with pytest.raises(
+        ValueError,
+
+        match="Unmatched opportunity"
+    ):
+
+        build_inspection_records(
+            (),
+
+            (result,)
+        )
+
+
+def test_decision_recording_disabled_by_default():
+
+    strategy = FPTStrategy()
+
+    strategy.on_window_start(WINDOW)
+
+    snapshot = MarketSnapshot(
+        as_of=START + timedelta(minutes=1),
+
+        window=WINDOW,
+
+        market_symbol=SYMBOL,
+
+        fair_price_ticks=BASE,
+
+        completed_bars=(
+            minute_bar(
+                0,
+                BASE,
+                BASE + 80
+            ),
+        )
+    )
+
+    intent = strategy.on_bar(snapshot)
+
+    assert intent is not None
+
+    assert strategy.decisions == []
+
+    assert strategy.setup_counts["opening"] == 1
+
+
+# ==================================================
+# Visualization smoke tests
+# ==================================================
+
+def test_inspector_renders_actual_trade(
+    config, tmp_path
+):
+
+    import matplotlib
+
+    matplotlib.use("Agg", force=True)
+
+    import matplotlib.pyplot as plt
+
+    from openquant.strategy.fpt.visualization import (
+        FPTInspector,
+        describe_record
+    )
+
+    result, strategy, lifecycle = run_window(
+        config,
+        BASE - 360
+    )
+
+    decision = matching_decision(
+        strategy,
+        result
+    )
+
+    records = build_inspection_records(
+        (decision,),
+        (result,)
+    )
+
+    inspector = FPTInspector(
+        make_history(BASE - 360),
+
+        records,
+
+        FPT_UPDATED
+    )
+
+    try:
+
+        assert inspector.selected is records[0]
+
+        description = describe_record(
+            inspector.selected
+        )
+
+        assert "EXECUTED" in description
+
+        assert "3.000" in description
+
+        assert "2.600" in description
+
+        assert "take_profit" in description
+
+        output = tmp_path / "fpt.png"
+
+        inspector.figure.savefig(output)
+
+        assert output.exists()
+
+        assert output.stat().st_size > 0
+
+    finally:
+
+        plt.close(inspector.figure)
+
+
+def test_inspector_handles_empty_records():
+
+    import matplotlib
+
+    matplotlib.use("Agg", force=True)
+
+    import matplotlib.pyplot as plt
+
+    from openquant.strategy.fpt.visualization import (
+        FPTInspector
+    )
+
+    inspector = FPTInspector(
+        make_history(BASE - 360),
+
+        (),
+
+        FPT_UPDATED
+    )
+
+    try:
+
+        assert inspector.selected is None
+
+        assert inspector.visible_records == ()
+
+    finally:
+
+        plt.close(inspector.figure)

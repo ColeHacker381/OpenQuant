@@ -5,6 +5,12 @@ from ...execution import (
     AnchoredTarget
 )
 
+from dataclasses import dataclass
+
+from ..feedback import StrategyAccountView
+from .setups import FPTSetup
+from .brackets import PlanResult
+
 from ..base import SignalIntent
 
 from .config import FPTConfig, FPT_UPDATED
@@ -63,13 +69,23 @@ def intent_from_plan(
         anchored_target=anchored
     )
 
+@dataclass(frozen=True)
+class FPTDecision:
+
+    setup: FPTSetup
+
+    result: PlanResult
+
+    account: StrategyAccountView | None = None
 
 class FPTStrategy:
 
     def __init__(
         self,
         config: FPTConfig = FPT_UPDATED,
-        bracket_policy: BracketConfig = BRACKET_FIXED
+        bracket_policy: BracketConfig = BRACKET_FIXED,
+        *,
+        record_decisions: bool = False
     ):
 
         if not isinstance(config, FPTConfig):
@@ -91,9 +107,20 @@ class FPTStrategy:
 
         self.plan_rejections = Counter()
 
+        if type(record_decisions) is not bool:
+            raise TypeError(
+                "record_decisions must be boolean"
+            )
+
+        self.record_decisions = record_decisions
+
+        self.decisions: list[FPTDecision] = []
+
+        self.window = None
+
     def on_window_start(self, window):
 
-        pass
+        self.window = window
 
     def on_bar(self, snapshot, account=None):
 
@@ -115,6 +142,18 @@ class FPTStrategy:
             self.bracket_policy
         )
 
+        if self.record_decisions:
+
+            self.decisions.append(
+                FPTDecision(
+                    setup=setup,
+
+                    result=result,
+
+                    account=account
+                )
+            )
+
         if not result.accepted:
 
             self.plan_rejections[
@@ -133,4 +172,3 @@ class FPTStrategy:
 
         pass
 
-    

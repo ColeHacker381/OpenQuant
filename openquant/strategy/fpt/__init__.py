@@ -161,3 +161,16 @@ __all__ += [
     "FPTStrategy",
     "intent_from_plan"
 ]
+
+from .strategy import FPTDecision
+
+from .inspection import (
+    InspectionRecord,
+    build_inspection_records
+)
+
+__all__ += [
+    "FPTDecision",
+    "InspectionRecord",
+    "build_inspection_records"
+]
