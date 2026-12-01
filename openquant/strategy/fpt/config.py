@@ -1,18 +1,101 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from enum import Enum
+
+
+def validate_integer(name, value, minimum):
+
+    if type(value) is not int or value < minimum:
+
+        raise ValueError(
+            f"{name} must be an integer "
+            f"greater than or equal to {minimum}"
+        )
+
+
+class DisplacementConfirmation(str, Enum):
+
+    NONE = "none"
+
+    BODY = "body"
+
+    WICK = "wick"
+
+
+@dataclass(frozen=True)
+class DisplacementConfig:
+
+    body_ratio_threshold_bps: int = 10_000
+
+    minimum_body_ticks: int = 1
+
+    confirmation: DisplacementConfirmation = (
+        DisplacementConfirmation.BODY
+    )
+
+    require_contiguous: bool = True
+
+    def __post_init__(self):
+
+        validate_integer(
+            "body_ratio_threshold_bps",
+            self.body_ratio_threshold_bps,
+            0
+        )
+
+        validate_integer(
+            "minimum_body_ticks",
+            self.minimum_body_ticks,
+            1
+        )
+
+        if not isinstance(
+            self.confirmation,
+            DisplacementConfirmation
+        ):
+
+            raise TypeError(
+                "Invalid displacement confirmation"
+            )
+
+        if type(self.require_contiguous) is not bool:
+
+            raise TypeError(
+                "require_contiguous must be boolean"
+            )
+
+
+@dataclass(frozen=True)
+class OpeningConfig:
+
+    enabled: bool = False
+
+    large_body_threshold_ticks: int = 100
+
+    large_body_multiplier: int = 2
+
+    def __post_init__(self):
+
+        if type(self.enabled) is not bool:
+
+            raise TypeError(
+                "Opening enabled must be boolean"
+            )
+
+        validate_integer(
+            "large_body_threshold_ticks",
+            self.large_body_threshold_ticks,
+            1
+        )
+
+        validate_integer(
+            "large_body_multiplier",
+            self.large_body_multiplier,
+            1
+        )
 
 
 @dataclass(frozen=True)
 class FPTConfig:
-
-    """
-    Versioned research interpretation of
-    Fair Price Theory.
-
-    Distances are expressed in integer ticks.
-
-    Defaults are provisional research parameters,
-    not empirically optimized values.
-    """
 
     continuation_minutes: int = 15
 
@@ -21,6 +104,14 @@ class FPTConfig:
     stop_distance_ticks: int = 100
 
     target_distance_ticks: int = 152
+
+    displacement: DisplacementConfig = field(
+        default_factory=DisplacementConfig
+    )
+
+    opening: OpeningConfig = field(
+        default_factory=OpeningConfig
+    )
 
     def __post_init__(self):
 
@@ -34,14 +125,29 @@ class FPTConfig:
             ("target_distance_ticks", 1)
         ):
 
-            value = getattr(self, name)
+            validate_integer(
+                name,
+                getattr(self, name),
+                minimum
+            )
 
-            if type(value) is not int or value < minimum:
+        if not isinstance(
+            self.displacement,
+            DisplacementConfig
+        ):
 
-                raise ValueError(
-                    f"{name} must be an integer "
-                    f"greater than or equal to {minimum}"
-                )
+            raise TypeError(
+                "Expected DisplacementConfig"
+            )
+
+        if not isinstance(
+            self.opening,
+            OpeningConfig
+        ):
+
+            raise TypeError(
+                "Expected OpeningConfig"
+            )
 
     @property
     def reward_risk(self) -> float:
@@ -50,3 +156,37 @@ class FPTConfig:
             self.target_distance_ticks
             / self.stop_distance_ticks
         )
+
+
+# ==================================================
+# Named research baselines
+# ==================================================
+
+FPT_LEGACY = FPTConfig(
+    continuation_minutes=15,
+
+    displacement=DisplacementConfig(
+        confirmation=DisplacementConfirmation.BODY
+    ),
+
+    opening=OpeningConfig(
+        enabled=False
+    )
+)
+
+
+FPT_UPDATED = FPTConfig(
+    continuation_minutes=5,
+
+    displacement=DisplacementConfig(
+        confirmation=DisplacementConfirmation.NONE
+    ),
+
+    opening=OpeningConfig(
+        enabled=True,
+
+        large_body_threshold_ticks=100,
+
+        large_body_multiplier=2
+    )
+)

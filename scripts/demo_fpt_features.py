@@ -1,0 +1,445 @@
+import argparse
+
+from collections import Counter, defaultdict
+from dataclasses import replace
+from time import perf_counter
+
+from openquant.market import (
+    HistoricalDataset,
+    BarInterval,
+    SessionWindow
+)
+
+from openquant.market.windows import (
+    FOUR_WINDOW_SCHEDULE,
+    CONTROL_SCHEDULE,
+    resolve_schedule,
+    window_within_schedule,
+    extract_window_history
+)
+
+from openquant.strategy import iter_market_snapshots
+
+from openquant.strategy.fpt import (
+    FPT_LEGACY,
+    FPT_UPDATED,
+    DisplacementConfirmation,
+    analyze_context,
+    measure_displacement,
+    qualifies_displacement,
+    detect_opening_candidate,
+    opening_bracket_ticks
+)
+
+
+def audit_window(
+    history,
+    configurations,
+    counts
+):
+
+    name = history.window.name
+
+    for preset in configurations:
+
+        counters = counts[preset, name]
+
+        counters["windows"] += 1
+
+        if history.opening_bar is None:
+
+            counters["missing_fair_price"] += 1
+
+    for snapshot in iter_market_snapshots(history):
+
+        if snapshot.as_of >= history.window.end:
+
+            break
+
+        # Calculate the market features once.
+        # Reuse them across all configurations.
+
+        features = measure_displacement(snapshot)
+
+        for preset, config in configurations.items():
+
+            counters = counts[preset, name]
+
+            counters["decisions"] += 1
+
+            context = analyze_context(
+                snapshot,
+                config
+            )
+
+            if context.has_directional_bias:
+
+                counters["directional_context"] += 1
+
+            opening = detect_opening_candidate(
+                snapshot,
+                config
+            )
+
+            if opening is not None:
+
+                counters["opening_candidates"] += 1
+
+                stop, target = opening_bracket_ticks(
+                    opening,
+                    config
+                )
+
+                if stop > config.stop_distance_ticks:
+
+                    counters["scaled_openings"] += 1
+
+            if features is None:
+
+                continue
+
+            counters["comparisons"] += 1
+
+            if not features.contiguous:
+
+                counters["noncontiguous"] += 1
+
+            if not qualifies_displacement(
+                features,
+                config.displacement
+            ):
+
+                continue
+
+            counters["displacements"] += 1
+
+            counters[
+                f"displacement_{context.regime.value}"
+            ] += 1
+
+            if features.breaks_previous_body:
+
+                counters["body_confirmed"] += 1
+
+            if features.breaks_previous_wick:
+
+                counters["wick_confirmed"] += 1
+
+            if (
+                context.has_directional_bias
+
+                and features.direction is context.bias
+            ):
+
+                counters["bias_aligned"] += 1
+
+                counters[
+                    f"aligned_{context.regime.value}"
+                ] += 1
+
+
+def print_report(
+    configurations,
+    specs,
+    counts
+):
+
+    fields = (
+        ("windows", "Windows visited"),
+
+        ("missing_fair_price", "Missing fair price"),
+
+        ("decisions", "Observed decisions"),
+
+        ("comparisons", "Displacement comparisons"),
+
+        ("noncontiguous", "Noncontiguous comparisons"),
+
+        ("directional_context", "Directional context"),
+
+        ("displacements", "Qualified displacements"),
+
+        ("body_confirmed", "Also body-confirmed"),
+
+        ("wick_confirmed", "Also wick-confirmed"),
+
+        ("bias_aligned", "Bias-aligned displacements"),
+
+        ("aligned_continuation", "Aligned continuation"),
+
+        ("aligned_reversion", "Aligned reversion"),
+
+        ("opening_candidates", "Opening candidates"),
+
+        ("scaled_openings", "Scaled opening brackets")
+    )
+
+    for preset in configurations:
+
+        print("\n" + "=" * 80)
+
+        print(preset.upper())
+
+        print("=" * 80)
+
+        for spec in specs:
+
+            counter = counts[preset, spec.name]
+
+            print(f"\n{spec.name.upper()}")
+
+            print("-" * 60)
+
+            for key, label in fields:
+
+                print(
+                    f"{label:<36}"
+                    f"{counter[key]:>10,}"
+                )
+
+
+def main():
+
+    parser = argparse.ArgumentParser()
+
+    parser.add_argument(
+        "--limit",
+        type=int
+    )
+
+    parser.add_argument(
+        "--threads",
+        type=int,
+        default=8
+    )
+
+    parser.add_argument(
+        "--schedule",
+        choices=("control", "four"),
+        default="control"
+    )
+
+    parser.add_argument(
+        "--preset",
+        choices=("legacy", "updated", "both"),
+        default="both"
+    )
+
+    parser.add_argument(
+        "--ratio-bps",
+        type=int
+    )
+
+    parser.add_argument(
+        "--minimum-body-ticks",
+        type=int
+    )
+
+    parser.add_argument(
+        "--continuation",
+        type=int
+    )
+
+    parser.add_argument(
+        "--confirmation",
+        choices=[
+            item.value
+
+            for item in DisplacementConfirmation
+        ]
+    )
+
+    parser.add_argument(
+        "--allow-missing-minutes",
+        action="store_true"
+    )
+
+    args = parser.parse_args()
+
+    if args.limit is not None and args.limit < 1:
+
+        parser.error("Limit must be positive")
+
+    if args.threads < 1:
+
+        parser.error("Threads must be positive")
+
+    configurations = {
+        "legacy": FPT_LEGACY,
+        "updated": FPT_UPDATED
+    }
+
+    if args.preset != "both":
+
+        configurations = {
+            args.preset: configurations[args.preset]
+        }
+
+    overrides = {}
+
+    if args.ratio_bps is not None:
+
+        overrides["body_ratio_threshold_bps"] = (
+            args.ratio_bps
+        )
+
+    if args.minimum_body_ticks is not None:
+
+        overrides["minimum_body_ticks"] = (
+            args.minimum_body_ticks
+        )
+
+    if args.confirmation is not None:
+
+        overrides["confirmation"] = (
+            DisplacementConfirmation(
+                args.confirmation
+            )
+        )
+
+    if args.allow_missing_minutes:
+
+        overrides["require_contiguous"] = False
+
+    try:
+
+        configurations = {
+            name: replace(
+                config,
+
+                continuation_minutes=(
+                    config.continuation_minutes
+
+                    if args.continuation is None
+
+                    else args.continuation
+                ),
+
+                displacement=replace(
+                    config.displacement,
+                    **overrides
+                )
+            )
+
+            for name, config in configurations.items()
+        }
+
+    except (TypeError, ValueError) as exc:
+
+        parser.error(str(exc))
+
+    specs = (
+        CONTROL_SCHEDULE
+
+        if args.schedule == "control"
+
+        else FOUR_WINDOW_SCHEDULE
+    )
+
+    started = perf_counter()
+
+    counts = defaultdict(Counter)
+
+    print("OPENQUANT FPT FEATURE AUDIT")
+
+    print("=" * 80)
+
+    print("Development partition only")
+    print("No trades or profitability optimization")
+    print(f"Schedule: {args.schedule}")
+
+    for name, config in configurations.items():
+
+        print(f"\n{name}: {config}")
+
+    with HistoricalDataset.open(
+        threads=args.threads,
+        cache_size=4
+    ) as dataset:
+
+        dates = (
+            dataset.partitions().development
+        )
+
+        if args.limit is not None:
+
+            dates = dates[:args.limit]
+
+        print(f"\nDates: {len(dates)}")
+
+        print(f"Dataset: {dataset.dataset_fingerprint}")
+
+        print(f"Index: {dataset.index_fingerprint}")
+
+        for index, trading_date in enumerate(
+            dates,
+            start=1
+        ):
+
+            session = dataset.get_session(
+                trading_date
+            )
+
+            full = session.history(
+                BarInterval.SECOND_1,
+
+                window=SessionWindow.FULL_SESSION
+            )
+
+            segments = session.window_segments(
+                SessionWindow.FULL_SESSION
+            )
+
+            for window in resolve_schedule(
+                trading_date,
+                specs
+            ):
+
+                if not window_within_schedule(
+                    window,
+                    segments
+                ):
+
+                    continue
+
+                history = extract_window_history(
+                    window,
+
+                    session.symbol,
+
+                    full.bars
+                )
+
+                audit_window(
+                    history,
+
+                    configurations,
+
+                    counts
+                )
+
+            if index % 25 == 0 or index == len(dates):
+
+                print(
+                    f"Processed {index}/{len(dates)} dates",
+
+                    flush=True
+                )
+
+    print_report(
+        configurations,
+        specs,
+        counts
+    )
+
+    print(
+        f"\nRuntime: "
+        f"{perf_counter() - started:.3f}s"
+    )
+
+    print("FPT FEATURE AUDIT: COMPLETED")
+
+
+if __name__ == "__main__":
+
+    main()
