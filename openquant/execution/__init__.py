@@ -109,3 +109,28 @@ __all__ += [
     "create_liquidation_trade",
     "to_realized_event"
 ]
+
+from .opportunities import (
+    HistoricalOpportunity,
+    HistoricalTradingDay
+)
+
+from .historical_runner import (
+    HistoricalRunError,
+    OpportunityStatus,
+    OpportunityResult,
+    HistoricalDayResult,
+    HistoricalRunResult,
+    HistoricalLifecycleRunner
+)
+
+__all__ += [
+    "HistoricalOpportunity",
+    "HistoricalTradingDay",
+    "HistoricalRunError",
+    "OpportunityStatus",
+    "OpportunityResult",
+    "HistoricalDayResult",
+    "HistoricalRunResult",
+    "HistoricalLifecycleRunner"
+]
