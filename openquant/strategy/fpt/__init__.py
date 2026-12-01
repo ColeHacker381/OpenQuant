@@ -62,3 +62,31 @@ __all__ += [
     "detect_opening_candidate",
     "opening_bracket_ticks"
 ]
+
+from .config import (
+    StructureMode,
+    StructureConfirmation,
+    StructureConfig
+)
+
+from .structure import (
+    StructureLevel,
+    LevelFeatures,
+    StructureFeatures,
+    measure_structure,
+    qualifies_level,
+    structure_directions
+)
+
+
+__all__ += [
+    "StructureMode",
+    "StructureConfirmation",
+    "StructureConfig",
+    "StructureLevel",
+    "LevelFeatures",
+    "StructureFeatures",
+    "measure_structure",
+    "qualifies_level",
+    "structure_directions"
+]

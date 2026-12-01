@@ -2,6 +2,20 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 
+class StructureMode(str, Enum):
+
+    ROLLING = "rolling"
+
+    SWING = "swing"
+
+
+class StructureConfirmation(str, Enum):
+
+    CLOSE = "close"
+
+    WICK = "wick"
+
+
 def validate_integer(name, value, minimum):
 
     if type(value) is not int or value < minimum:
@@ -94,6 +108,92 @@ class OpeningConfig:
         )
 
 
+
+@dataclass(frozen=True)
+class StructureConfig:
+
+    mode: StructureMode = StructureMode.ROLLING
+
+    confirmation: StructureConfirmation = (
+        StructureConfirmation.CLOSE
+    )
+
+    # Rolling extrema parameters
+    lookback_bars: int = 2
+
+    # Confirmed swing parameters
+    swing_left_bars: int = 2
+
+    swing_right_bars: int = 2
+
+    swing_search_bars: int = 30
+
+    # Shared filters
+    minimum_break_ticks: int = 1
+
+    require_contiguous: bool = True
+
+    first_break_only: bool = True
+
+    def __post_init__(self):
+
+        if not isinstance(self.mode, StructureMode):
+
+            raise TypeError("Invalid structure mode")
+
+        if not isinstance(
+            self.confirmation,
+            StructureConfirmation
+        ):
+
+            raise TypeError(
+                "Invalid structure confirmation"
+            )
+
+        for name, minimum in (
+            ("lookback_bars", 1),
+
+            ("swing_left_bars", 1),
+
+            ("swing_right_bars", 1),
+
+            ("swing_search_bars", 3),
+
+            ("minimum_break_ticks", 1)
+        ):
+
+            validate_integer(
+                name,
+                getattr(self, name),
+                minimum
+            )
+
+        required = (
+            self.swing_left_bars
+
+            + self.swing_right_bars
+
+            + 1
+        )
+
+        if self.swing_search_bars < required:
+
+            raise ValueError(
+                "Swing search cannot contain "
+                "the required pivot candles"
+            )
+
+        for name in (
+            "require_contiguous",
+            "first_break_only"
+        ):
+
+            if type(getattr(self, name)) is not bool:
+
+                raise TypeError(
+                    f"{name} must be boolean"
+                )
+
 @dataclass(frozen=True)
 class FPTConfig:
 
@@ -113,6 +213,10 @@ class FPTConfig:
         default_factory=OpeningConfig
     )
 
+    structure: StructureConfig = field(
+        default_factory=StructureConfig
+    )
+
     def __post_init__(self):
 
         for name, minimum in (
@@ -129,6 +233,15 @@ class FPTConfig:
                 name,
                 getattr(self, name),
                 minimum
+            )
+
+        if not isinstance(
+            self.structure,
+            StructureConfig
+        ):
+
+            raise TypeError(
+                "Expected StructureConfig"
             )
 
         if not isinstance(

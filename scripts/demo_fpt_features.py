@@ -28,7 +28,11 @@ from openquant.strategy.fpt import (
     measure_displacement,
     qualifies_displacement,
     detect_opening_candidate,
-    opening_bracket_ticks
+    opening_bracket_ticks,
+    StructureMode,
+    StructureConfirmation,
+    measure_structure,
+    structure_directions
 )
 
 
@@ -60,6 +64,7 @@ def audit_window(
         # Reuse them across all configurations.
 
         features = measure_displacement(snapshot)
+        structure_cache = {}
 
         for preset, config in configurations.items():
 
@@ -93,6 +98,81 @@ def audit_window(
                 if stop > config.stop_distance_ticks:
 
                     counters["scaled_openings"] += 1
+
+            structural_config = config.structure
+
+            if structural_config not in structure_cache:
+
+                structure_cache[structural_config] = (
+                    measure_structure(
+                        snapshot,
+                        structural_config
+                    )
+                )
+
+            structure = structure_cache[
+                structural_config
+            ]
+
+            directions = structure_directions(
+                structure,
+                structural_config
+            )
+
+            if (
+                structure.bullish is not None
+
+                or structure.bearish is not None
+            ):
+
+                counters["structure_available"] += 1
+
+            if directions:
+
+                counters["structure_breaks"] += 1
+
+            if len(directions) > 1:
+
+                counters["dual_structure_breaks"] += 1
+
+            structure_aligned = (
+                len(directions) == 1
+
+                and directions[0] is context.bias
+            )
+
+            displacement_aligned = (
+                features is not None
+
+                and context.has_directional_bias
+
+                and features.direction is context.bias
+
+                and qualifies_displacement(
+                    features,
+                    config.displacement
+                )
+            )
+
+            if structure_aligned:
+
+                counters["structure_aligned"] += 1
+
+            if structure_aligned and displacement_aligned:
+
+                counters["aligned_both"] += 1
+
+            if structure_aligned or displacement_aligned:
+
+                counters["aligned_either"] += 1
+
+            if structure_aligned and not displacement_aligned:
+
+                counters["structure_only"] += 1
+
+            if displacement_aligned and not structure_aligned:
+
+                counters["displacement_only"] += 1
 
             if features is None:
 
@@ -171,7 +251,23 @@ def print_report(
 
         ("opening_candidates", "Opening candidates"),
 
-        ("scaled_openings", "Scaled opening brackets")
+        ("scaled_openings", "Scaled opening brackets"),
+
+        ("structure_available", "Structure available"),
+
+        ("structure_breaks", "Structural break candles"),
+
+        ("dual_structure_breaks", "Dual-direction breaks"),
+
+        ("structure_aligned", "Bias-aligned structure"),
+
+        ("displacement_only", "Aligned displacement only"),
+
+        ("structure_only", "Aligned structure only"),
+
+        ("aligned_both", "Aligned displacement AND BOS"),
+
+        ("aligned_either", "Aligned displacement OR BOS")
     )
 
     for preset in configurations:
@@ -185,6 +281,22 @@ def print_report(
         for spec in specs:
 
             counter = counts[preset, spec.name]
+
+            assert counter["aligned_either"] == (
+                counter["bias_aligned"]
+
+                + counter["structure_aligned"]
+
+                - counter["aligned_both"]
+            )
+
+            assert counter["aligned_either"] == (
+                counter["displacement_only"]
+
+                + counter["structure_only"]
+
+                + counter["aligned_both"]
+            )
 
             print(f"\n{spec.name.upper()}")
 
@@ -201,6 +313,56 @@ def print_report(
 def main():
 
     parser = argparse.ArgumentParser()
+
+    parser.add_argument(
+        "--structure-mode",
+
+        choices=[
+            item.value
+
+            for item in StructureMode
+        ]
+    )
+
+    parser.add_argument(
+        "--structure-confirmation",
+
+        choices=[
+            item.value
+
+            for item in StructureConfirmation
+        ]
+    )
+
+    parser.add_argument(
+        "--structure-lookback",
+        type=int
+    )
+
+    parser.add_argument(
+        "--swing-left",
+        type=int
+    )
+
+    parser.add_argument(
+        "--swing-right",
+        type=int
+    )
+
+    parser.add_argument(
+        "--swing-search",
+        type=int
+    )
+
+    parser.add_argument(
+        "--minimum-break-ticks",
+        type=int
+    )
+
+    parser.add_argument(
+        "--allow-repeated-breaks",
+        action="store_true"
+    )
 
     parser.add_argument(
         "--limit",
@@ -301,6 +463,48 @@ def main():
 
         overrides["require_contiguous"] = False
 
+    structure_overrides = {}
+
+    if args.structure_mode is not None:
+
+        structure_overrides["mode"] = (
+            StructureMode(args.structure_mode)
+        )
+
+    if args.structure_confirmation is not None:
+
+        structure_overrides["confirmation"] = (
+            StructureConfirmation(
+                args.structure_confirmation
+            )
+        )
+
+    for argument, field_name in (
+        ("structure_lookback", "lookback_bars"),
+
+        ("swing_left", "swing_left_bars"),
+
+        ("swing_right", "swing_right_bars"),
+
+        ("swing_search", "swing_search_bars"),
+
+        ("minimum_break_ticks", "minimum_break_ticks")
+    ):
+
+        value = getattr(args, argument)
+
+        if value is not None:
+
+            structure_overrides[field_name] = value
+
+    if args.allow_repeated_breaks:
+
+        structure_overrides["first_break_only"] = False
+
+    if args.allow_missing_minutes:
+
+        structure_overrides["require_contiguous"] = False
+
     try:
 
         configurations = {
@@ -318,6 +522,12 @@ def main():
                 displacement=replace(
                     config.displacement,
                     **overrides
+                ),
+
+                structure=replace(
+                    config.structure,
+
+                    **structure_overrides
                 )
             )
 
