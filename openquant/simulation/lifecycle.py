@@ -49,6 +49,13 @@ from .events import (
     StageActivationRequested
 )
 
+from .events import (
+    EquityUpdated,
+    TradeRealized
+)
+
+from .enums import AccountStatus
+
 from .engine import AccountEngine
 
 from .money import dollars_to_cents
@@ -158,6 +165,13 @@ def archive_stage(
     account: AccountState,
     timestamp: datetime
 ) -> StageRecord:
+
+    if account.terminal_liquidation_pending:
+
+        raise LifecycleError(
+            "Cannot finalize an account with "
+            "pending terminal liquidation"
+        )
 
     return StageRecord(
         stage=account.stage,
@@ -647,6 +661,13 @@ class AccountLifecycle:
 
         account = self.account
 
+        if self.account.terminal_liquidation_pending:
+
+            raise LifecycleError(
+                "Cannot advance an account with "
+                "pending terminal liquidation"
+            )
+
         deadline = self._evaluation_deadline()
 
         expires = (
@@ -951,6 +972,13 @@ class AccountLifecycle:
 
         account = self.account
 
+        if self.account.terminal_liquidation_pending:
+
+            raise LifecycleError(
+                "Cannot reset an account with "
+                "pending terminal liquidation"
+            )
+
         if account.stage is not AccountStage.EVALUATION:
 
             raise LifecycleError(
@@ -1067,6 +1095,91 @@ class AccountLifecycle:
 
         return get_lifecycle_result(self)
 
+    def process_historical_position_event(
+        self,
+        event: EquityUpdated | TradeRealized
+    ) -> bool:
+
+        """
+        Process an event associated with one
+        outstanding historical position.
+
+        Record pending terminal settlement if
+        the position cannot be normally closed.
+        """
+
+        if type(event) not in (
+            EquityUpdated,
+            TradeRealized
+        ):
+
+            raise TypeError(
+                "Unsupported historical position event"
+            )
+
+        account = self.account
+
+        if account.terminal_liquidation_pending:
+
+            raise LifecycleError(
+                "Terminal liquidation is already pending"
+            )
+
+        if not account.is_active:
+
+            raise LifecycleError(
+                "Account is not active"
+            )
+
+        if not account.has_active_session:
+
+            raise LifecycleError(
+                "Historical position requires "
+                "an active session"
+            )
+
+        processed = self.process(event)
+
+        account = self.account
+
+        if account.status is AccountStatus.TERMINATED:
+
+            if (
+                not processed
+                or isinstance(event, EquityUpdated)
+            ):
+
+                account.terminal_liquidation_pending = True
+
+        return processed
+
+    def settle_terminal_liquidation(
+        self,
+        event: TradeRealized
+    ) -> None:
+
+        """
+        Finalize a terminated account's
+        outstanding historical position.
+
+        Do not advance billing time, activate a
+        stage, or reopen ordinary trading.
+        """
+
+        if type(event) is not TradeRealized:
+
+            raise TypeError(
+                "Expected TradeRealized liquidation event"
+            )
+
+        self._validate_timestamp(
+            event.timestamp
+        )
+
+        self.engine.settle_terminal_liquidation(
+            event
+        )
+
 @dataclass(frozen=True)
 class LifecycleResult:
 
@@ -1131,6 +1244,13 @@ def get_lifecycle_result(
 ) -> LifecycleResult:
 
     account = lifecycle.account
+
+    if account.terminal_liquidation_pending:
+
+        raise LifecycleError(
+            "Cannot finalize an account with "
+            "pending terminal liquidation"
+        )
 
     history = account.stage_history
 

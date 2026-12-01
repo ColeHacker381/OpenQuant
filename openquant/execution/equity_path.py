@@ -298,12 +298,17 @@ def build_trade_equity_trace(
     # Reflect the entry commission while the
     # position is open.
 
-    append_mark(
-        position.entry.available_at,
-
-        position.entry_price_ticks
+    entry_bar = next(
+        bar
+        for bar in source
+        if bar.timestamp == entry_time
     )
 
+    append_mark(
+        position.entry.available_at,
+        entry_bar.open_ticks
+    )
+    
     for bar in source:
 
         if bar.timestamp < entry_time:

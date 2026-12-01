@@ -4,6 +4,8 @@ from .account import (
     CashFlow
 )
 
+from .enums import AccountStatus
+
 from .enums import CashFlowType
 
 from .events import (
@@ -168,6 +170,28 @@ def assert_accounting_invariants(
         raise AccountingInvariantError(
             "Missing payout timestamp"
         )
+
+    if type(account.terminal_liquidation_pending) is not bool:
+
+        raise AccountingInvariantError(
+            "Invalid terminal liquidation flag"
+        )
+
+    if account.terminal_liquidation_pending:
+
+        if account.status is not AccountStatus.TERMINATED:
+
+            raise AccountingInvariantError(
+                "Pending terminal liquidation requires "
+                "a terminated account"
+            )
+
+        if not account.has_active_session:
+
+            raise AccountingInvariantError(
+                "Pending liquidation requires "
+                "an active accounting session"
+            )
 
 
 def start_session(

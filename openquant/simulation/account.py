@@ -287,6 +287,8 @@ class AccountState:
         default_factory=list
     )
 
+    terminal_liquidation_pending: bool = False
+
     @property
     def account_id(self) -> str:
 

@@ -46,7 +46,8 @@ def build_lifecycle(
     timestamp,
     *,
     drawdown_type,
-    drawdown_amount
+    drawdown_amount,
+    daily_loss=None
 ):
 
     drawdown = DrawdownRules(
@@ -71,7 +72,9 @@ def build_lifecycle(
 
             drawdown=drawdown,
 
-            fees=FeeRules()
+            fees=FeeRules(),
+
+            daily_loss=daily_loss
         ),
 
         funded=FundedRules(
@@ -211,15 +214,60 @@ def print_account(
             f"{mark.market_price_ticks / 4:,.2f}"
         )
 
-    if result.settled:
+    print(
+        "Pending terminal liquidation: "
+        f"{account.terminal_liquidation_pending}"
+    )
 
-        print("Ordinary trade settlement: PASSED")
+    if result.financially_settled:
+
+        trade = result.settled_trade
+
+        print(
+            f"Actual exit reason: "
+            f"{trade.exit_reason.value}"
+        )
+
+        print(
+            f"Actual exit price: "
+            f"{trade.exit.price_ticks / 4:,.2f}"
+        )
+
+        print(
+            f"Actual gross PnL: "
+            f"{money(trade.gross_pnl_cents)}"
+        )
+
+        print(
+            f"Actual commissions: "
+            f"{money(trade.commission_cents)}"
+        )
+
+        print(
+            f"Actual net PnL: "
+            f"{money(trade.net_pnl_cents)}"
+        )
+
+        print(
+            f"Final accounting: PASSED"
+        )
+
+        if result.liquidated:
+
+            print(
+                "Forced liquidation: SETTLED"
+            )
+
+        else:
+
+            print(
+                "Ordinary trade settlement: PASSED"
+            )
 
     else:
 
         print(
-            "Ordinary trade settlement: "
-            "INTERRUPTED"
+            "Financial settlement: INCOMPLETE"
         )
 
         print(
@@ -305,7 +353,8 @@ def main():
 
                     result = apply_trade_equity_trace(
                         lifecycle,
-                        trace
+                        trace,
+                        liquidate_on_breach=True
                     )
 
                     print("\n" + "-" * 72)

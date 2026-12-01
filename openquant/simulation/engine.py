@@ -5,6 +5,13 @@ from .events import PayoutRequested
 
 from .account import PayoutRecord
 
+from .enums import (
+    AccountStatus,
+    TerminationReason
+)
+
+from .events import TradeRealized
+
 from .payout import (
     PayoutDecision,
     PayoutRejectedError,
@@ -425,3 +432,101 @@ class AccountEngine:
             event
         )
 
+    def settle_terminal_liquidation(
+        self,
+        event: TradeRealized
+    ) -> None:
+
+        """
+        Settle an outstanding historical position
+        after a terminal risk-rule breach.
+
+        This is not an ordinary trading event.
+        The account remains terminated.
+        """
+
+        if type(event) is not TradeRealized:
+
+            raise TypeError(
+                "Expected TradeRealized liquidation event"
+            )
+
+        account = self.account
+
+        if account.status is not AccountStatus.TERMINATED:
+
+            raise InvalidAccountStateError(
+                "Liquidation requires a terminated account"
+            )
+
+        if not account.terminal_liquidation_pending:
+
+            raise InvalidAccountStateError(
+                "No terminal liquidation is pending"
+            )
+
+        if account.termination_reason not in (
+            TerminationReason.DRAWDOWN,
+            TerminationReason.DAILY_LOSS
+        ):
+
+            raise InvalidAccountStateError(
+                "Unsupported terminal liquidation reason"
+            )
+
+        if not account.has_active_session:
+
+            raise InvalidAccountStateError(
+                "Liquidation requires an active session"
+            )
+
+        if event.timestamp != account.last_event_timestamp:
+
+            raise EventOrderError(
+                "Liquidation must settle at the "
+                "processed breach timestamp"
+            )
+
+        if event.remaining_unrealized_pnl_cents != 0:
+
+            raise EventProcessingError(
+                "Terminal liquidation must flatten "
+                "the entire position"
+            )
+
+        # The initial liquidation model uses
+        # adverse slippage at the breach mark.
+        # Settlement must not improve the equity
+        # observed at that mark.
+
+        if (
+            event.net_pnl_cents
+            > account.unrealized_pnl_cents
+        ):
+
+            raise EventProcessingError(
+                "Liquidation improves breach equity"
+            )
+
+        assert_accounting_invariants(account)
+
+        try:
+
+            realize_trade(
+                account,
+                event
+            )
+
+        except AccountingError as exc:
+
+            raise EventProcessingError(
+                str(exc)
+            ) from exc
+
+        account.terminal_liquidation_pending = False
+
+        account.last_event_timestamp = event.timestamp
+
+        self.processed_event_count += 1
+
+        assert_accounting_invariants(account)
