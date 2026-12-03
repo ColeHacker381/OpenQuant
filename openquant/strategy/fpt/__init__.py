@@ -174,3 +174,7 @@ __all__ += [
     "InspectionRecord",
     "build_inspection_records"
 ]
+
+from .selection import SetupFilter
+
+__all__ += ["SetupFilter"]

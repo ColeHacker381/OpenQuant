@@ -5,6 +5,11 @@ from statistics import median
 from datetime import date
 
 from openquant.strategy.fpt import (
+    SetupFilter,
+    MarketRegime
+)
+
+from openquant.strategy.fpt import (
     build_inspection_records
 )
 
@@ -124,6 +129,45 @@ def main():
     parser = argparse.ArgumentParser()
 
     parser.add_argument(
+        "--regime",
+        choices=(
+            "both",
+            "continuation",
+            "reversion"
+        ),
+        default="both"
+    )
+
+    parser.add_argument(
+        "--min-fair-ticks",
+        type=int,
+        default=0
+    )
+
+    parser.add_argument(
+        "--max-fair-ticks",
+        type=int,
+        default=None
+    )
+
+    parser.add_argument(
+        "--reversion-stop-ticks",
+        type=int,
+        default=None
+    )
+
+    parser.add_argument(
+        "--start-offset",
+        type=int,
+        default=0,
+
+        help=(
+            "Starting date index within the "
+            "development partition"
+        )
+    )
+
+    parser.add_argument(
         "--inspect-date",
 
         type=date.fromisoformat,
@@ -199,7 +243,14 @@ def main():
 
     parser.add_argument(
         "--schedule",
-        choices=("four", "control"),
+        choices=(
+            "four",
+            "control",
+            "asia",
+            "london",
+            "ny_am",
+            "ny_pm"
+        ),
         default="four"
     )
 
@@ -233,6 +284,46 @@ def main():
     )
 
     args = parser.parse_args()
+
+    if args.start_offset < 0:
+
+        parser.error(
+            "Start offset cannot be negative"
+        )
+
+    if (
+        args.reversion_stop_ticks is not None
+
+        and args.reversion_stop_ticks < 1
+    ):
+
+        parser.error(
+            "Reversion stop must be positive"
+        )
+
+    try:
+
+        setup_filter = SetupFilter(
+            regime={
+                "both": None,
+
+                "continuation": (
+                    MarketRegime.CONTINUATION
+                ),
+
+                "reversion": (
+                    MarketRegime.REVERSION
+                )
+            }[args.regime],
+
+            minimum_fair_ticks=args.min_fair_ticks,
+
+            maximum_fair_ticks=args.max_fair_ticks
+        )
+
+    except (ValueError, TypeError) as exc:
+
+        parser.error(str(exc))
 
     if (
         args.days < 1
@@ -299,13 +390,23 @@ def main():
 
     started = perf_counter()
 
-    specs = (
-        FOUR_WINDOW_SCHEDULE
+    if args.schedule == "four":
 
-        if args.schedule == "four"
+        specs = FOUR_WINDOW_SCHEDULE
 
-        else CONTROL_SCHEDULE
-    )
+    elif args.schedule == "control":
+
+        specs = CONTROL_SCHEDULE
+
+    else:
+
+        specs = tuple(
+            spec
+
+            for spec in FOUR_WINDOW_SCHEDULE
+
+            if spec.name == args.schedule
+        )
 
     instances = []
 
@@ -315,6 +416,12 @@ def main():
             config=fpt_config,
 
             bracket_policy=bracket_policy,
+
+            setup_filter=setup_filter,
+
+            reversion_stop_ticks=(
+                args.reversion_stop_ticks
+            ),
 
             record_decisions=(
                 args.inspect_date is not None
@@ -368,9 +475,25 @@ def main():
         cache_size=4
     ) as dataset:
 
-        dates = (
-            dataset.partitions().development[:args.days]
-        )
+        development = dataset.partitions().development
+
+        dates = development[
+            args.start_offset:
+            args.start_offset + args.days
+        ]
+
+        if not dates:
+
+            parser.error(
+                "No development dates selected"
+            )
+
+        if len(dates) != args.days:
+
+            parser.error(
+                "Requested horizon exceeds "
+                "development partition"
+            )
 
         if (
             args.inspect_date is not None
@@ -404,6 +527,23 @@ def main():
         print("Development partition only")
 
         print("Fictional prop firm rules")
+
+        print(f"Setup filter: {setup_filter}")
+
+        print(
+            "Reversion stop override: "
+            f"{args.reversion_stop_ticks}"
+        )
+
+        print(
+            f"Development offset: "
+            f"{args.start_offset}"
+        )
+
+        print(
+            f"Selected dates: {dates[0]} "
+            f"through {dates[-1]}"
+        )
 
         print(f"FPT configuration: {fpt_config}")
 
@@ -515,6 +655,94 @@ def main():
             if event.trade is not None
         ]
 
+        returns = [
+            event.trade.net_pnl_cents
+
+            for event in completed
+        ]
+
+        winners = [
+            value for value in returns
+
+            if value > 0
+        ]
+
+        losers = [
+            value for value in returns
+
+            if value < 0
+        ]
+
+        breakeven = (
+            len(returns)
+            - len(winners)
+            - len(losers)
+        )
+
+        print("\nEXECUTED TRADE STATISTICS")
+
+        print("=" * 80)
+
+        print(
+            f"W/L/BE: "
+            f"{len(winners)}/{len(losers)}/{breakeven}"
+        )
+
+        if returns:
+
+            win_rate = (
+                len(winners) / len(returns)
+            )
+
+            expectancy = (
+                sum(returns) / len(returns)
+            )
+
+            mean_r = sum(
+                float(
+                    event.trade.net_return_r
+                )
+
+                for event in completed
+
+            ) / len(completed)
+
+            print(f"Win rate: {win_rate:.2%}")
+
+            print(
+                f"Net expectancy: "
+                f"{money(expectancy)}"
+            )
+
+            print(f"Mean net R: {mean_r:.4f}")
+
+            if losers:
+
+                profit_factor = (
+                    sum(winners)
+                    / abs(sum(losers))
+                )
+
+                print(
+                    f"Profit factor: "
+                    f"{profit_factor:.4f}"
+                )
+
+            elif winners:
+
+                print("Profit factor: inf")
+
+            else:
+
+                print("Profit factor: N/A")
+
+        else:
+
+            print("Win rate: N/A")
+            print("Net expectancy: N/A")
+            print("Mean net R: N/A")
+            print("Profit factor: N/A")
+
         losses = sum(
             event.losing
             for event in feedback
@@ -526,6 +754,8 @@ def main():
         print("=" * 80)
 
         setup_counts = Counter()
+
+        selection_rejections = Counter()
 
         plan_rejections = Counter()
 
@@ -541,6 +771,10 @@ def main():
 
             setup_counts.update(
                 strategy.setup_counts
+            )
+
+            selection_rejections.update(
+                strategy.selection_rejections
             )
 
             plan_rejections.update(
@@ -587,19 +821,36 @@ def main():
                             .anchored_target.price_ticks
                     )
 
-        print(f"Detected setups: {sum(setup_counts.values())}")
+        selected_count = sum(
+            setup_counts.values()
+        )
 
-        print(f"Plan rejections: {sum(plan_rejections.values())}")
+        filtered_count = sum(
+            selection_rejections.values()
+        )
 
-        print(f"Entry rejections: {sum(entry_rejections.values())}")
+        print(
+            f"Detected setups: "
+            f"{selected_count + filtered_count}"
+        )
 
-        print("\nSIGNAL-TIME REJECTIONS")
+        print(
+            f"Selected setups: "
+            f"{selected_count}"
+        )
+
+        print(
+            f"Selection rejections: "
+            f"{filtered_count}"
+        )
+
+        print("\nSETUP SELECTION REJECTIONS")
 
         for reason, count in sorted(
-            plan_rejections.items()
+            selection_rejections.items()
         ):
 
-            print(f"{reason:<35} {count:>8}")
+            print(f"{reason:<40} {count:>8}")
 
         print("\nEXECUTION-TIME REJECTIONS")
 

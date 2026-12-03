@@ -2349,3 +2349,323 @@ def test_archive_detects_deleted_rows(
     ):
 
         verify_outcome_archive(path)
+
+# ==================================================
+# Milestone 6.7C — Conditional setup selection
+# ==================================================
+
+from openquant.strategy.fpt import (
+    SetupFilter,
+    MarketRegime
+)
+
+
+def opening_snapshot():
+
+    candle = minute_bar(
+        0,
+        BASE,
+        BASE + 80
+    )
+
+    return MarketSnapshot(
+        as_of=candle.end_timestamp,
+
+        window=WINDOW,
+
+        market_symbol=SYMBOL,
+
+        fair_price_ticks=BASE,
+
+        completed_bars=(candle,)
+    )
+
+
+# ==================================================
+# Filter validation
+# ==================================================
+
+@pytest.mark.parametrize(
+    "parameters",
+    (
+        {"minimum_fair_ticks": -1},
+
+        {"minimum_fair_ticks": 1.5},
+
+        {"minimum_fair_ticks": True},
+
+        {"maximum_fair_ticks": 0},
+
+        {
+            "minimum_fair_ticks": 100,
+            "maximum_fair_ticks": 100
+        },
+
+        {
+            "minimum_fair_ticks": 200,
+            "maximum_fair_ticks": 100
+        },
+
+        {"regime": "invalid"}
+    )
+)
+def test_setup_filter_invalid_configuration(parameters):
+
+    with pytest.raises(ValueError):
+
+        SetupFilter(**parameters)
+
+
+def test_default_setup_filter(setup):
+
+    assert SetupFilter().accepts(setup)
+
+
+def test_reversion_filter_accepts_reversion(setup):
+
+    selection = SetupFilter(
+        regime=MarketRegime.REVERSION
+    )
+
+    assert selection.accepts(setup)
+
+
+def test_continuation_filter_rejects_reversion(setup):
+
+    selection = SetupFilter(
+        regime=MarketRegime.CONTINUATION
+    )
+
+    assert selection.rejection(setup) == (
+        "regime_filtered"
+    )
+
+
+def test_fair_distance_lower_bound_inclusive(setup):
+
+    selection = SetupFilter(
+        minimum_fair_ticks=400
+    )
+
+    assert setup.toward_fair_ticks == 400
+
+    assert selection.accepts(setup)
+
+
+def test_fair_distance_upper_bound_exclusive(setup):
+
+    selection = SetupFilter(
+        maximum_fair_ticks=400
+    )
+
+    assert selection.rejection(setup) == (
+        "fair_distance_at_or_above_maximum"
+    )
+
+
+def test_fair_distance_below_minimum(setup):
+
+    selection = SetupFilter(
+        minimum_fair_ticks=401
+    )
+
+    assert selection.rejection(setup) == (
+        "fair_distance_below_minimum"
+    )
+
+
+def test_fair_distance_inside_bounds(setup):
+
+    selection = SetupFilter(
+        minimum_fair_ticks=399,
+
+        maximum_fair_ticks=401
+    )
+
+    assert selection.accepts(setup)
+
+
+def test_distance_filter_preserves_continuation():
+
+    setup = detect_setup(
+        opening_snapshot(),
+        FPT_UPDATED
+    )
+
+    assert setup is not None
+
+    assert setup.regime is MarketRegime.CONTINUATION
+
+    selection = SetupFilter(
+        minimum_fair_ticks=1000
+    )
+
+    assert selection.accepts(setup)
+
+
+# ==================================================
+# Strategy integration
+# ==================================================
+
+def test_filtered_setup_does_not_submit_order(
+    setup, monkeypatch
+):
+
+    monkeypatch.setattr(
+        "openquant.strategy.fpt.strategy.detect_setup",
+
+        lambda snapshot, config: setup
+    )
+
+    strategy = FPTStrategy(
+        setup_filter=SetupFilter(
+            regime=MarketRegime.CONTINUATION
+        )
+    )
+
+    assert strategy.on_bar(None) is None
+
+    assert sum(strategy.setup_counts.values()) == 0
+
+    assert dict(strategy.selection_rejections) == {
+        "regime_filtered": 1
+    }
+
+    assert not strategy.plan_rejections
+
+
+def test_selected_setup_preserves_original_bracket(
+    setup, monkeypatch
+):
+
+    monkeypatch.setattr(
+        "openquant.strategy.fpt.strategy.detect_setup",
+
+        lambda snapshot, config: setup
+    )
+
+    strategy = FPTStrategy(
+        setup_filter=SetupFilter(
+            regime=MarketRegime.REVERSION
+        )
+    )
+
+    intent = strategy.on_bar(None)
+
+    assert intent is not None
+
+    assert intent.stop_distance_ticks == 100
+
+    assert intent.target_distance_ticks == 152
+
+    assert sum(strategy.setup_counts.values()) == 1
+
+    assert not strategy.selection_rejections
+
+
+def test_reversion_stop_override_in_strategy(
+    setup, monkeypatch
+):
+
+    monkeypatch.setattr(
+        "openquant.strategy.fpt.strategy.detect_setup",
+
+        lambda snapshot, config: setup
+    )
+
+    strategy = FPTStrategy(
+        bracket_policy=BRACKET_ADAPTIVE,
+
+        reversion_stop_ticks=40
+    )
+
+    intent = strategy.on_bar(None)
+
+    assert intent is not None
+
+    assert intent.stop_distance_ticks == 40
+
+    assert intent.target_distance_ticks == 300
+
+    assert strategy.config.stop_distance_ticks == 100
+
+
+def test_reversion_override_preserves_opening_bracket():
+
+    baseline = FPTStrategy()
+
+    modified = FPTStrategy(
+        reversion_stop_ticks=40
+    )
+
+    snapshot = opening_snapshot()
+
+    expected = baseline.on_bar(snapshot)
+
+    actual = modified.on_bar(snapshot)
+
+    assert expected is not None
+
+    assert actual == expected
+
+    assert actual.stop_distance_ticks == 100
+
+
+def test_continuation_only_accepts_opening():
+
+    strategy = FPTStrategy(
+        setup_filter=SetupFilter(
+            regime=MarketRegime.CONTINUATION
+        )
+    )
+
+    assert strategy.on_bar(
+        opening_snapshot()
+    ) is not None
+
+
+def test_reversion_only_blocks_opening():
+
+    strategy = FPTStrategy(
+        setup_filter=SetupFilter(
+            regime=MarketRegime.REVERSION
+        )
+    )
+
+    assert strategy.on_bar(
+        opening_snapshot()
+    ) is None
+
+    assert dict(strategy.selection_rejections) == {
+        "regime_filtered": 1
+    }
+
+
+def test_strategy_default_filter_backward_compatibility():
+
+    snapshot = opening_snapshot()
+
+    original = FPTStrategy()
+
+    explicit = FPTStrategy(
+        setup_filter=SetupFilter(),
+
+        reversion_stop_ticks=None
+    )
+
+    assert original.on_bar(snapshot) == (
+        explicit.on_bar(snapshot)
+    )
+
+
+@pytest.mark.parametrize(
+    "stop",
+    (0, -1, 1.5, True)
+)
+def test_strategy_rejects_invalid_reversion_stop(stop):
+
+    with pytest.raises(ValueError):
+
+        FPTStrategy(
+            reversion_stop_ticks=stop
+        )

@@ -5,7 +5,11 @@ from ...execution import (
     AnchoredTarget
 )
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+
+from .context import MarketRegime
+
+from .selection import SetupFilter
 
 from ..feedback import StrategyAccountView
 from .setups import FPTSetup
@@ -85,7 +89,9 @@ class FPTStrategy:
         config: FPTConfig = FPT_UPDATED,
         bracket_policy: BracketConfig = BRACKET_FIXED,
         *,
-        record_decisions: bool = False
+        record_decisions: bool = False,
+        setup_filter: SetupFilter = SetupFilter(),
+        reversion_stop_ticks: int | None = None
     ):
 
         if not isinstance(config, FPTConfig):
@@ -118,6 +124,28 @@ class FPTStrategy:
 
         self.window = None
 
+        if not isinstance(setup_filter, SetupFilter):
+
+            raise TypeError("Invalid setup filter")
+
+        if reversion_stop_ticks is not None:
+
+            if (
+                type(reversion_stop_ticks) is not int
+
+                or reversion_stop_ticks < 1
+            ):
+
+                raise ValueError(
+                    "Invalid reversion stop distance"
+                )
+
+        self.setup_filter = setup_filter
+
+        self.reversion_stop_ticks = reversion_stop_ticks
+
+        self.selection_rejections = Counter()
+
     def on_window_start(self, window):
 
         self.window = window
@@ -132,12 +160,36 @@ class FPTStrategy:
         if setup is None:
             return None
 
+        rejection = self.setup_filter.rejection(setup)
+
+        if rejection is not None:
+
+            self.selection_rejections[rejection] += 1
+
+            return None
+
         self.setup_counts[setup.kind.value] += 1
+
+        effective_config = self.config
+
+        if (
+            setup.regime is MarketRegime.REVERSION
+
+            and self.reversion_stop_ticks is not None
+        ):
+
+            effective_config = replace(
+                self.config,
+
+                stop_distance_ticks=(
+                    self.reversion_stop_ticks
+                )
+            )
 
         result = plan_bracket(
             setup,
 
-            self.config,
+            effective_config,
 
             self.bracket_policy
         )
@@ -163,7 +215,7 @@ class FPTStrategy:
             return None
 
         return intent_from_plan(result.plan)
-
+    
     def on_execution(self, feedback):
 
         self.feedback.append(feedback)
