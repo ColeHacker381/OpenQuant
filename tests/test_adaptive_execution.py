@@ -1,5 +1,8 @@
 import pytest
 
+from openquant.research.fpt_outcomes import SetupOutcome
+from openquant.execution import ReplayResult
+
 from dataclasses import replace
 from datetime import date, timedelta
 from fractions import Fraction
@@ -1283,3 +1286,1066 @@ def test_inspector_handles_empty_records():
     finally:
 
         plt.close(inspector.figure)
+
+# ==================================================
+# Milestone 6.7A — Historical outcome research
+# ==================================================
+
+from openquant.research.fpt_outcomes import (
+    OutcomePolicy,
+    evaluate_setup,
+    iter_window_outcomes,
+    summarize_outcomes
+)
+
+
+# ==================================================
+# Scheduled flattening
+# ==================================================
+
+def test_replay_flattens_at_observed_open(config):
+
+    request = make_request(anchored_target=None)
+
+    candles = (
+        bar(0, BASE),
+
+        # No observation at the scheduled cutoff.
+        bar(
+            3,
+            BASE + 10,
+            high=BASE + 200,
+            low=BASE - 200
+        )
+    )
+
+    result = replay_trade(
+        request,
+        config,
+        candles,
+        exit_deadline=START + timedelta(seconds=5),
+        flatten_at=START + timedelta(seconds=2)
+    )
+
+    assert result.status is ReplayStatus.CLOSED
+
+    assert result.trade.exit_reason is FillReason.SESSION_END
+
+    assert result.trade.exit.price_ticks == BASE + 10
+
+    assert result.trade.net_pnl_cents == 500
+
+    assert result.missing_seconds_while_open == 2
+
+
+def test_flatten_matches_incremental_execution(config):
+
+    request = make_request(anchored_target=None)
+
+    candles = (
+        bar(0, BASE),
+        bar(
+            3,
+            BASE + 10,
+            high=BASE + 200,
+            low=BASE - 200
+        )
+    )
+
+    flatten_at = START + timedelta(seconds=2)
+
+    engine = make_engine(
+        config,
+        request,
+        flatten_at=flatten_at
+    )
+
+    for candle in candles:
+        engine.on_bar(candle)
+
+    reference = replay_trade(
+        request,
+        config,
+        candles,
+        exit_deadline=START + timedelta(seconds=5),
+        flatten_at=flatten_at
+    )
+
+    assert engine.status is IncrementalStatus.SETTLED
+
+    assert reference.trade == engine.trade
+
+
+@pytest.mark.parametrize(
+    "opening,reason,price",
+    (
+        (
+            BASE + 153,
+            FillReason.TAKE_PROFIT,
+            BASE + 152
+        ),
+        (
+            BASE - 101,
+            FillReason.STOP_LOSS,
+            BASE - 101
+        )
+    )
+)
+def test_resting_bracket_has_flatten_priority(
+    config, opening, reason, price
+):
+
+    result = replay_trade(
+        make_request(anchored_target=None),
+        config,
+        (
+            bar(0, BASE),
+            bar(2, opening)
+        ),
+        exit_deadline=START + timedelta(seconds=5),
+        flatten_at=START + timedelta(seconds=2)
+    )
+
+    assert result.trade.exit_reason is reason
+
+    assert result.trade.exit.price_ticks == price
+
+
+def test_pending_order_expires_at_cutoff(config):
+
+    result = replay_trade(
+        make_request(),
+        config,
+        (bar(2, BASE),),
+        exit_deadline=START + timedelta(seconds=5),
+        flatten_at=START + timedelta(seconds=2)
+    )
+
+    assert result.status is ReplayStatus.NO_ENTRY
+
+    assert result.position is None
+    assert result.trade is None
+
+
+def test_missing_flatten_price_remains_unresolved(config):
+
+    result = replay_trade(
+        make_request(anchored_target=None),
+        config,
+        (bar(0, BASE),),
+        exit_deadline=START + timedelta(seconds=5),
+        flatten_at=START + timedelta(seconds=2)
+    )
+
+    assert result.status is ReplayStatus.OPEN_AT_DEADLINE
+
+    assert result.position is not None
+
+    assert result.trade is None
+    assert result.net_pnl_cents is None
+
+
+# ==================================================
+# Outcome research
+# ==================================================
+
+def test_fixed_outcome(setup, config):
+
+    outcome = evaluate_setup(
+        setup,
+        FPT_UPDATED,
+        OutcomePolicy("fixed"),
+        make_history(BASE - 360),
+        config
+    )
+
+    assert outcome.status == "closed"
+
+    assert outcome.trade.position.quantity == 1
+
+    assert outcome.trade.exit_reason is FillReason.TAKE_PROFIT
+
+    assert outcome.net_pnl_cents == 7600
+
+
+def test_adaptive_outcome(setup, config):
+
+    outcome = evaluate_setup(
+        setup,
+        FPT_UPDATED,
+        OutcomePolicy(
+            "adaptive",
+            BRACKET_ADAPTIVE
+        ),
+        make_history(BASE - 360),
+        config
+    )
+
+    assert outcome.status == "closed"
+
+    assert outcome.trade.position.target_price_ticks == BASE - 100
+
+    assert outcome.trade.position.quantity == 1
+
+    assert outcome.net_pnl_cents == 13000
+
+    assert outcome.net_return_r == Fraction(13, 5)
+
+
+def test_outcome_preserves_entry_rejection(setup, config):
+
+    outcome = evaluate_setup(
+        setup,
+        FPT_UPDATED,
+        OutcomePolicy(
+            "adaptive",
+            BRACKET_ADAPTIVE
+        ),
+        make_history(BASE - 100),
+        config
+    )
+
+    assert outcome.status == "entry_rejected"
+
+    assert outcome.trade is None
+
+    assert outcome.net_pnl_cents is None
+
+    assert outcome.replay.entry_rejection is (
+        EntryRejection.TARGET_REACHED
+    )
+
+
+def test_outcome_preserves_plan_rejection(setup, config):
+
+    policy = replace(
+        BRACKET_ADAPTIVE,
+        minimum_reward_risk_bps=40_000
+    )
+
+    outcome = evaluate_setup(
+        setup,
+        FPT_UPDATED,
+        OutcomePolicy("filtered", policy),
+        make_history(BASE - 360),
+        config
+    )
+
+    assert outcome.status == "plan_rejected"
+
+    assert outcome.replay is None
+    assert outcome.trade is None
+
+
+def test_reversion_stop_override(setup, config):
+
+    outcome = evaluate_setup(
+        setup,
+        FPT_UPDATED,
+        OutcomePolicy(
+            "tight",
+            BRACKET_ADAPTIVE,
+            reversion_stop_ticks=40
+        ),
+        make_history(BASE - 360),
+        config
+    )
+
+    assert outcome.planning.plan.stop_distance_ticks == 40
+
+    assert outcome.planning.plan.target_distance_ticks == 300
+
+    assert FPT_UPDATED.stop_distance_ticks == 100
+
+
+def test_reversion_override_preserves_opening(config):
+
+    candle = minute_bar(
+        0,
+        BASE,
+        BASE + 80
+    )
+
+    snapshot = MarketSnapshot(
+        as_of=candle.end_timestamp,
+        window=WINDOW,
+        market_symbol=SYMBOL,
+        fair_price_ticks=BASE,
+        completed_bars=(candle,)
+    )
+
+    opening = detect_setup(snapshot, FPT_UPDATED)
+
+    history = extract_window_history(
+        WINDOW,
+        SYMBOL,
+        (
+            bar(0, BASE),
+            bar(59, BASE + 80),
+            bar(60, BASE + 80),
+            bar(61, BASE + 233)
+        )
+    )
+
+    outcome = evaluate_setup(
+        opening,
+        FPT_UPDATED,
+        OutcomePolicy(
+            "tight",
+            BRACKET_ADAPTIVE,
+            reversion_stop_ticks=40
+        ),
+        history,
+        config
+    )
+
+    assert outcome.planning.plan.stop_distance_ticks == 100
+
+    assert outcome.planning.plan.target_distance_ticks == 152
+
+
+def test_outcome_rejects_signal_at_cutoff(setup, config):
+
+    lead = int(
+        (WINDOW.end - setup.timestamp).total_seconds()
+    )
+
+    outcome = evaluate_setup(
+        setup,
+        FPT_UPDATED,
+        OutcomePolicy("fixed"),
+        make_history(BASE - 360),
+        config,
+        flatten_lead_seconds=lead
+    )
+
+    assert outcome.status == "after_cutoff"
+
+    assert outcome.replay is None
+
+    assert outcome.trade is None
+
+
+def test_window_outcomes_preserve_policy_order(config):
+
+    policies = (
+        OutcomePolicy("fixed"),
+        OutcomePolicy("adaptive", BRACKET_ADAPTIVE)
+    )
+
+    outcomes = tuple(
+        iter_window_outcomes(
+            make_history(BASE - 360),
+            FPT_UPDATED,
+            policies,
+            config
+        )
+    )
+
+    assert outcomes
+
+    assert len(outcomes) % 2 == 0
+
+    for index in range(0, len(outcomes), 2):
+
+        first = outcomes[index]
+        second = outcomes[index + 1]
+
+        assert first.setup is second.setup
+
+        assert first.policy.name == "fixed"
+
+        assert second.policy.name == "adaptive"
+
+
+# ==================================================
+# Statistical accounting
+# ==================================================
+
+def test_empty_outcome_statistics():
+
+    stats = summarize_outcomes(())
+
+    assert stats.attempts == 0
+    assert stats.closed == 0
+
+    assert stats.win_rate is None
+
+    assert stats.expectancy_cents is None
+
+    assert stats.profit_factor is None
+
+
+def test_summary_of_winning_outcome(setup, config):
+
+    outcome = evaluate_setup(
+        setup,
+        FPT_UPDATED,
+        OutcomePolicy("adaptive", BRACKET_ADAPTIVE),
+        make_history(BASE - 360),
+        config
+    )
+
+    stats = summarize_outcomes((outcome,))
+
+    assert stats.attempts == 1
+    assert stats.closed == 1
+    assert stats.wins == 1
+    assert stats.losses == 0
+
+    assert stats.win_rate == 1
+
+    assert stats.expectancy_cents == 13000
+
+    assert stats.mean_net_r == Fraction(13, 5)
+
+    assert stats.profit_factor == float("inf")
+
+    assert dict(stats.exit_reasons) == {
+        "take_profit": 1
+    }
+
+
+def test_rejections_are_not_counted_as_losses(setup, config):
+
+    outcome = evaluate_setup(
+        setup,
+        FPT_UPDATED,
+        OutcomePolicy("adaptive", BRACKET_ADAPTIVE),
+        make_history(BASE - 100),
+        config
+    )
+
+    stats = summarize_outcomes((outcome,))
+
+    assert stats.attempts == 1
+
+    assert stats.closed == 0
+
+    assert stats.wins == 0
+    assert stats.losses == 0
+    assert stats.breakeven == 0
+
+    assert stats.expectancy_cents is None
+
+    assert dict(stats.statuses) == {
+        "entry_rejected": 1
+    }
+
+
+def test_unresolved_outcomes_are_reported(setup):
+
+    outcome = SetupOutcome(
+        policy=OutcomePolicy("fixed"),
+
+        setup=setup,
+
+        planning=plan_bracket(
+            setup,
+            FPT_UPDATED,
+            BRACKET_FIXED
+        ),
+
+        replay=ReplayResult(
+            status=ReplayStatus.OPEN_AT_DEADLINE
+        )
+    )
+
+    stats = summarize_outcomes((outcome,))
+
+    assert stats.attempts == 1
+
+    assert stats.closed == 0
+
+    assert stats.unresolved == 1
+
+    assert stats.expectancy_cents is None    
+
+# ==================================================
+# Milestone 6.7B — Prepared replay and outcome archives
+# ==================================================
+
+import sqlite3
+
+from contextlib import closing
+
+from openquant.execution import PreparedReplay
+
+from openquant.research.outcome_archive import (
+    outcome_row,
+    write_outcome_archive,
+    verify_outcome_archive
+)
+
+
+# ==================================================
+# Prepared replay
+# ==================================================
+
+def test_prepared_replay_matches_reference(config):
+
+    request = make_request()
+
+    candles = (
+        bar(0, BASE),
+        bar(1, BASE + 30),
+        bar(2, BASE + 153)
+    )
+
+    prepared = PreparedReplay(
+        candles,
+        SYMBOL
+    )
+
+    settings = {
+        "exit_deadline": START + timedelta(seconds=5)
+    }
+
+    reference = replay_trade(
+        request,
+        config,
+        candles,
+        **settings
+    )
+
+    actual = replay_trade(
+        request,
+        config,
+        prepared,
+        **settings
+    )
+
+    assert actual == reference
+
+
+def test_prepared_source_ignores_pre_signal_bars(config):
+
+    request = replace(
+        make_request(),
+        submitted_at=START + timedelta(seconds=2)
+    )
+
+    candles = (
+        bar(0, BASE + 500),
+
+        bar(1, BASE - 500),
+
+        bar(2, BASE),
+
+        bar(3, BASE + 153)
+    )
+
+    reference = replay_trade(
+        request,
+        config,
+        candles[2:],
+        exit_deadline=START + timedelta(seconds=5)
+    )
+
+    actual = replay_trade(
+        request,
+        config,
+        PreparedReplay(candles, SYMBOL),
+        exit_deadline=START + timedelta(seconds=5)
+    )
+
+    assert actual == reference
+
+
+def test_prepared_source_rejects_unordered_candles():
+
+    with pytest.raises(ValueError):
+
+        PreparedReplay(
+            (bar(1), bar(0)),
+            SYMBOL
+        )
+
+
+def test_prepared_source_rejects_duplicate_candles():
+
+    with pytest.raises(ValueError):
+
+        PreparedReplay(
+            (bar(0), bar(0)),
+            SYMBOL
+        )
+
+
+def test_prepared_source_rejects_wrong_symbol():
+
+    with pytest.raises(ValueError):
+
+        PreparedReplay(
+            (bar(0),),
+            "NQU5"
+        )
+
+
+def test_prepared_source_contract_mismatch(config):
+
+    prepared = PreparedReplay(
+        (
+            replace(
+                bar(0),
+                symbol="NQU5"
+            ),
+        ),
+        "NQU5"
+    )
+
+    with pytest.raises(ValueError):
+
+        replay_trade(
+            make_request(),
+            config,
+            prepared,
+            exit_deadline=START + timedelta(seconds=5)
+        )
+
+
+def test_prepared_source_copies_mutable_input():
+
+    candles = [bar(0)]
+
+    prepared = PreparedReplay(
+        candles,
+        SYMBOL
+    )
+
+    candles.append(bar(1))
+
+    assert len(prepared.bars) == 1
+
+
+def test_prepared_replay_with_flattening(config):
+
+    candles = (
+        bar(0, BASE),
+
+        bar(
+            3,
+            BASE + 10,
+            high=BASE + 200,
+            low=BASE - 200
+        )
+    )
+
+    request = make_request(
+        anchored_target=None
+    )
+
+    options = {
+        "exit_deadline": START + timedelta(seconds=5),
+        "flatten_at": START + timedelta(seconds=2)
+    }
+
+    reference = replay_trade(
+        request,
+        config,
+        candles,
+        **options
+    )
+
+    actual = replay_trade(
+        request,
+        config,
+        PreparedReplay(candles, SYMBOL),
+        **options
+    )
+
+    assert actual == reference
+
+    assert actual.trade.exit_reason is FillReason.SESSION_END
+
+
+@pytest.mark.parametrize(
+    "entry",
+    (
+        BASE - 360,
+        BASE - 100
+    )
+)
+def test_prepared_window_outcomes_match_reference(
+    config, entry
+):
+
+    history = make_history(entry)
+
+    policies = (
+        OutcomePolicy("fixed"),
+
+        OutcomePolicy(
+            "adaptive",
+            BRACKET_ADAPTIVE
+        ),
+
+        OutcomePolicy(
+            "tight",
+            BRACKET_ADAPTIVE,
+            reversion_stop_ticks=40
+        )
+    )
+
+    reference = tuple(
+        iter_window_outcomes(
+            history,
+            FPT_UPDATED,
+            policies,
+            config,
+            use_prepared=False
+        )
+    )
+
+    actual = tuple(
+        iter_window_outcomes(
+            history,
+            FPT_UPDATED,
+            policies,
+            config,
+            use_prepared=True
+        )
+    )
+
+    assert actual
+
+    assert actual == reference
+
+
+def test_prepared_history_mismatch(setup, config):
+
+    history = make_history(BASE - 360)
+
+    other = make_history(BASE - 100)
+
+    prepared = PreparedReplay(
+        other.bars,
+        SYMBOL
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Prepared source does not match history"
+    ):
+
+        evaluate_setup(
+            setup,
+            FPT_UPDATED,
+            OutcomePolicy("fixed"),
+            history,
+            config,
+            prepared=prepared
+        )
+
+
+# ==================================================
+# Outcome archive helpers
+# ==================================================
+
+@pytest.fixture
+def winning_outcome(setup, config):
+
+    return evaluate_setup(
+        setup,
+        FPT_UPDATED,
+        OutcomePolicy(
+            "adaptive",
+            BRACKET_ADAPTIVE
+        ),
+        make_history(BASE - 360),
+        config
+    )
+
+
+@pytest.fixture
+def rejected_outcome(setup, config):
+
+    return evaluate_setup(
+        setup,
+        FPT_UPDATED,
+        OutcomePolicy(
+            "adaptive",
+            BRACKET_ADAPTIVE
+        ),
+        make_history(BASE - 100),
+        config
+    )
+
+
+def read_rows(path):
+
+    with closing(
+        sqlite3.connect(path)
+    ) as connection:
+
+        connection.row_factory = sqlite3.Row
+
+        return [
+            dict(row)
+
+            for row in connection.execute(
+                "SELECT * FROM outcomes"
+            )
+        ]
+
+
+# ==================================================
+# Row conversion
+# ==================================================
+
+def test_archive_row_preserves_exact_outcome(
+    winning_outcome
+):
+
+    row = outcome_row(winning_outcome)
+
+    assert row["status"] == "closed"
+
+    assert row["planned_stop_ticks"] == 100
+
+    assert row["planned_target_ticks"] == 300
+
+    assert row["actual_target_distance_ticks"] == 260
+
+    assert row["actual_target_price_ticks"] == BASE - 100
+
+    assert row["initial_risk_cents"] == 5000
+
+    assert row["net_pnl_cents"] == 13000
+
+    assert row["commission_cents"] == 0
+
+    assert row["quantity"] == 1
+
+    assert row["exit_reason"] == "take_profit"
+
+
+def test_archive_preserves_unexecuted_order(
+    rejected_outcome
+):
+
+    row = outcome_row(rejected_outcome)
+
+    assert row["status"] == "entry_rejected"
+
+    assert row["rejection"] == "target_reached"
+
+    assert row["planned_target_ticks"] == 300
+
+    assert row["entry_price_ticks"] is None
+
+    assert row["net_pnl_cents"] is None
+
+    assert row["commission_cents"] is None
+
+
+# ==================================================
+# Persistence
+# ==================================================
+
+def test_archive_round_trip(
+    tmp_path, winning_outcome
+):
+
+    path = tmp_path / "research.sqlite"
+
+    metadata = {
+        "partition": "development",
+        "preset": "updated",
+        "quantity": 1
+    }
+
+    manifest = write_outcome_archive(
+        path,
+        (winning_outcome,),
+        metadata,
+        expected_rows=1
+    )
+
+    assert path.exists()
+
+    assert manifest["row_count"] == 1
+
+    assert manifest["configuration"] == metadata
+
+    assert verify_outcome_archive(path) == manifest
+
+    rows = read_rows(path)
+
+    assert rows == [
+        outcome_row(winning_outcome)
+    ]
+
+
+def test_archive_rejected_outcome(
+    tmp_path, rejected_outcome
+):
+
+    path = tmp_path / "rejected.sqlite"
+
+    write_outcome_archive(
+        path,
+        (rejected_outcome,),
+        {},
+        expected_rows=1
+    )
+
+    rows = read_rows(path)
+
+    assert rows[0]["status"] == "entry_rejected"
+
+    assert rows[0]["net_pnl_cents"] is None
+
+
+def test_archive_rejects_duplicate_identity(
+    tmp_path, winning_outcome
+):
+
+    path = tmp_path / "duplicate.sqlite"
+
+    with pytest.raises(sqlite3.IntegrityError):
+
+        write_outcome_archive(
+            path,
+            (
+                winning_outcome,
+                winning_outcome
+            ),
+            {}
+        )
+
+    assert not path.exists()
+
+
+def test_archive_preserves_multiple_policies(
+    tmp_path, winning_outcome
+):
+
+    path = tmp_path / "policies.sqlite"
+
+    second = replace(
+        winning_outcome,
+        policy=replace(
+            winning_outcome.policy,
+            name="second"
+        )
+    )
+
+    write_outcome_archive(
+        path,
+        (winning_outcome, second),
+        {},
+        expected_rows=2
+    )
+
+    assert verify_outcome_archive(
+        path
+    )["row_count"] == 2
+
+
+def test_archive_rejects_wrong_row_count(
+    tmp_path, winning_outcome
+):
+
+    path = tmp_path / "invalid.sqlite"
+
+    with pytest.raises(
+        ValueError,
+        match="row count mismatch"
+    ):
+
+        write_outcome_archive(
+            path,
+            (winning_outcome,),
+            {},
+            expected_rows=2
+        )
+
+    assert not path.exists()
+
+
+def test_archive_cannot_be_overwritten(
+    tmp_path, winning_outcome
+):
+
+    path = tmp_path / "research.sqlite"
+
+    write_outcome_archive(
+        path,
+        (winning_outcome,),
+        {"experiment": "first"}
+    )
+
+    with pytest.raises(FileExistsError):
+
+        write_outcome_archive(
+            path,
+            (winning_outcome,),
+            {"experiment": "second"}
+        )
+
+    manifest = verify_outcome_archive(path)
+
+    assert manifest["configuration"] == {
+        "experiment": "first"
+    }
+
+
+def test_archive_detects_manifest_corruption(
+    tmp_path, winning_outcome
+):
+
+    path = tmp_path / "research.sqlite"
+
+    write_outcome_archive(
+        path,
+        (winning_outcome,),
+        {}
+    )
+
+    with closing(
+        sqlite3.connect(path)
+    ) as connection:
+
+        with connection:
+
+            connection.execute(
+                "UPDATE manifest SET fingerprint = 'invalid'"
+            )
+
+    with pytest.raises(
+        ValueError,
+        match="Manifest fingerprint mismatch"
+    ):
+
+        verify_outcome_archive(path)
+
+
+def test_archive_detects_deleted_rows(
+    tmp_path, winning_outcome
+):
+
+    path = tmp_path / "research.sqlite"
+
+    write_outcome_archive(
+        path,
+        (winning_outcome,),
+        {}
+    )
+
+    with closing(
+        sqlite3.connect(path)
+    ) as connection:
+
+        with connection:
+
+            connection.execute(
+                "DELETE FROM outcomes"
+            )
+
+    with pytest.raises(
+        ValueError,
+        match="Archive row count mismatch"
+    ):
+
+        verify_outcome_archive(path)

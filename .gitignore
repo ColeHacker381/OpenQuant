@@ -4,6 +4,7 @@ data/market/raw/
 data/market/processed/
 data/market/metadata/
 data/research/plots/
+data/research/outcomes/
 
 # Python
 __pycache__/

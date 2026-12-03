@@ -156,3 +156,7 @@ __all__ += [
     "AnchoredTarget",
     "EntryRejection"
 ]
+
+from .replay import PreparedReplay
+
+__all__ += ["PreparedReplay"]

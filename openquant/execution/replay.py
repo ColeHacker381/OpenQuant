@@ -168,6 +168,34 @@ def validate_candles(candles, market_symbol):
 
         previous = bar.timestamp
 
+@dataclass(frozen=True)
+class PreparedReplay:
+
+    bars: tuple[OHLCVBar, ...]
+
+    market_symbol: str
+
+    def __post_init__(self):
+
+        if (
+            not isinstance(self.market_symbol, str)
+            or not self.market_symbol.strip()
+        ):
+            raise ValueError("Invalid market symbol")
+
+        source = tuple(self.bars)
+
+        validate_candles(
+            source,
+            self.market_symbol
+        )
+
+        object.__setattr__(
+            self,
+            "bars",
+            source
+        )
+
 
 def ceil_second(timestamp: datetime) -> datetime:
 
@@ -297,7 +325,8 @@ def replay_trade(
     candles,
     *,
     exit_deadline: datetime,
-    settings: ReplaySettings = ReplaySettings()
+    settings: ReplaySettings = ReplaySettings(),
+    flatten_at: datetime | None = None
 ) -> ReplayResult:
 
     if not isinstance(request, TradeRequest):
@@ -317,12 +346,46 @@ def replay_trade(
     if deadline <= request.submitted_at:
         raise ValueError("Deadline precedes trading window")
 
-    source = tuple(candles)
+    if flatten_at is not None:
 
-    validate_candles(
-        source,
-        request.market_symbol
+        flatten_at = normalize_timestamp(flatten_at)
+
+        if flatten_at.microsecond != 0:
+            raise ValueError(
+                "Flatten time must be second-aligned"
+            )
+
+        if not request.submitted_at < flatten_at < deadline:
+            raise ValueError(
+                "Flatten time must be between "
+                "submission and deadline"
+            )
+
+    entry_cutoff = (
+        deadline
+        if flatten_at is None
+        else flatten_at
     )
+
+    if isinstance(candles, PreparedReplay):
+
+        if candles.market_symbol != request.market_symbol:
+
+            raise ValueError(
+                "Prepared source contract differs "
+                "from request"
+            )
+
+        source = candles.bars
+
+    else:
+
+        source = tuple(candles)
+
+        validate_candles(
+            source,
+            request.market_symbol
+        )
 
     earliest_entry = ceil_second(
         request.submitted_at
@@ -334,6 +397,36 @@ def replay_trade(
         key=lambda bar: bar.timestamp
     )
 
+    # Match the incremental pending-order clock
+    # when early flattening is requested.
+
+    if flatten_at is not None:
+
+        delay = settings.maximum_entry_delay_seconds
+
+        expiration = (
+            entry_cutoff
+            if delay is None
+            else min(
+                entry_cutoff,
+                earliest_entry
+                + timedelta(seconds=delay + 1)
+            )
+        )
+
+        if (
+            start_index >= len(source)
+            or source[start_index].timestamp >= expiration
+        ):
+
+            status = (
+                ReplayStatus.NO_ENTRY
+                if expiration == entry_cutoff
+                else ReplayStatus.ENTRY_TIMEOUT
+            )
+
+            return ReplayResult(status=status)
+
     if start_index >= len(source):
 
         return ReplayResult(
@@ -342,7 +435,7 @@ def replay_trade(
 
     first = source[start_index]
 
-    if first.end_timestamp > deadline:
+    if first.end_timestamp > entry_cutoff:
 
         return ReplayResult(
             status=ReplayStatus.NO_ENTRY
@@ -499,6 +592,52 @@ def replay_trade(
         # is being modeled as open.
 
         mark(bar.open_ticks)
+
+        # At the flatten time, resting brackets
+        # can still execute at the opening price.
+        # Otherwise flatten at the first observed
+        # opening, without inspecting later extrema.
+
+        if (
+            flatten_at is not None
+            and bar.timestamp >= flatten_at
+        ):
+
+            sign = position.direction.sign
+
+            stop = position.stop_price_ticks
+            target = position.target_price_ticks
+
+            trigger = (
+                target
+                + sign * settings.target_penetration_ticks
+            )
+
+            if sign * (bar.open_ticks - stop) <= 0:
+
+                gap_stop = bar.open_ticks != stop
+
+                return close_position(
+                    bar,
+                    bar.open_ticks,
+                    FillReason.STOP_LOSS
+                )
+
+            if sign * (bar.open_ticks - trigger) >= 0:
+
+                mark(target)
+
+                return close_position(
+                    bar,
+                    target,
+                    FillReason.TAKE_PROFIT
+                )
+
+            return close_position(
+                bar,
+                bar.open_ticks,
+                FillReason.SESSION_END
+            )
 
         decision = evaluate_exit(
             position,
