@@ -87,6 +87,8 @@ class OpeningConfig:
 
     large_body_multiplier: int = 2
 
+    minimum_body_ticks: int = 1
+
     def __post_init__(self):
 
         if type(self.enabled) is not bool:
@@ -98,6 +100,14 @@ class OpeningConfig:
         validate_integer(
             "large_body_threshold_ticks",
             self.large_body_threshold_ticks,
+            1
+        )
+
+        validate_integer(
+            "minimum_body_ticks",
+
+            self.minimum_body_ticks,
+
             1
         )
 

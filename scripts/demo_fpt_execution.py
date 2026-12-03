@@ -2,6 +2,20 @@ import json
 
 from pathlib import Path
 
+from scripts.fpt_parameters import (
+    add_stage_risk_arguments,
+    build_stage_risk_policies
+)
+
+from scripts.fpt_parameters import (
+    add_market_arguments,
+    apply_market_overrides
+)
+
+from openquant.research.persistence import (
+    encode_snapshot
+)
+
 from openquant.research.account_viability import (
     classify_account_viability
 )
@@ -303,6 +317,9 @@ def main():
         action="store_true"
     )
 
+    add_stage_risk_arguments(parser)
+    add_market_arguments(parser)
+    
     args = parser.parse_args()
 
     if (
@@ -393,6 +410,11 @@ def main():
             stop_distance_ticks=args.stop_ticks
         )
 
+        fpt_config = apply_market_overrides(
+            fpt_config,
+            args
+        )
+
         base_policy = {
             "fixed": BRACKET_FIXED,
 
@@ -461,12 +483,28 @@ def main():
 
         return strategy
 
-    risk_policy = FixedRiskPolicy(
-        args.risk * 100
-    )
+    try:
+
+        risk_policies = build_stage_risk_policies(
+            default_risk=args.risk,
+
+            evaluation=args.evaluation_risk,
+
+            funded=args.funded_risk,
+
+            live=args.live_risk
+        )
+
+    except ValueError as exc:
+
+        parser.error(str(exc))
 
     session_policy = SessionTradingPolicy(
         maximum_trades=args.trades_per_day
+    )
+
+    risk_policy = FixedRiskPolicy(
+        args.risk * 100
     )
 
     runner = CausalLifecycleRunner(
@@ -1125,7 +1163,27 @@ def main():
 
                     "days": args.days,
 
-                    "strict": not args.fast
+                    "strict": not args.fast,
+
+                    "strategy_config": (
+                        encode_snapshot(fpt_config)
+                    ),
+
+                    "bracket_config": (
+                        encode_snapshot(bracket_policy)
+                    ),
+
+                    "execution_config": (
+                        encode_snapshot(
+                            runner.execution_config
+                        )
+                    ),
+
+                    "firm_revision": (
+                        encode_snapshot(
+                            build_revision()
+                        )
+                    )
                 },
 
                 "dataset_fingerprint": (

@@ -10,6 +10,11 @@ from openquant.research.cohorts import (
     summarize_cohorts
 )
 
+from scripts.fpt_parameters import (
+    add_stage_risk_arguments,
+    build_stage_risk_policies
+)
+
 
 EXPERIMENTS = {
 
@@ -237,7 +242,25 @@ def main():
         required=True
     )
 
+    add_stage_risk_arguments(parser)
+
     args = parser.parse_args()
+
+    try:
+
+        build_stage_risk_policies(
+            default_risk=args.risk,
+
+            evaluation=args.evaluation_risk,
+
+            funded=args.funded_risk,
+
+            live=args.live_risk
+        )
+
+    except ValueError as exc:
+
+        parser.error(str(exc))
 
     if (
         args.days < 1
@@ -314,6 +337,24 @@ def main():
 
                 "--report", str(report_path)
             ]
+
+            for stage in (
+                "evaluation",
+                "funded",
+                "live"
+            ):
+
+                amount = getattr(
+                    args,
+                    f"{stage}_risk"
+                )
+
+                if amount is not None:
+
+                    command.extend([
+                        f"--{stage}-risk",
+                        str(amount)
+                    ])
 
             if args.fast:
 

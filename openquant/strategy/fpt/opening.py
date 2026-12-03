@@ -112,6 +112,13 @@ def detect_opening_candidate(
 
         return None
 
+    if (
+        features.body_ticks
+        < config.opening.minimum_body_ticks
+    ):
+
+        return None
+
     return OpeningCandidate(
         timestamp=snapshot.as_of,
 

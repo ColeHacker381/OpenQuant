@@ -1,5 +1,10 @@
 import argparse
 
+from scripts.fpt_parameters import (
+    add_market_arguments,
+    apply_market_overrides
+)
+
 from collections import defaultdict
 from dataclasses import replace
 from time import perf_counter
@@ -252,6 +257,14 @@ def main():
         default=60
     )
 
+    add_market_arguments(parser)
+
+    parser.add_argument(
+        "--stop-ticks",
+        type=int,
+        default=100
+    )
+
     args = parser.parse_args()
 
     if args.reference and args.verify_reference:
@@ -281,6 +294,23 @@ def main():
         if args.preset == "updated"
         else FPT_LEGACY
     )
+
+    try:
+
+        config = replace(
+            config,
+
+            stop_distance_ticks=args.stop_ticks
+        )
+
+        config = apply_market_overrides(
+            config,
+            args
+        )
+
+    except (ValueError, TypeError) as exc:
+
+        parser.error(str(exc))
 
     if args.schedule == "control":
 

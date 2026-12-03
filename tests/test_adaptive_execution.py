@@ -2669,3 +2669,411 @@ def test_strategy_rejects_invalid_reversion_stop(stop):
         FPTStrategy(
             reversion_stop_ticks=stop
         )
+
+# ==================================================
+# Milestone 6.8A — Configurable strategy research
+# ==================================================
+
+from argparse import ArgumentParser
+
+from scripts.fpt_parameters import (
+    add_stage_risk_arguments,
+    build_stage_risk_policies,
+    add_market_arguments,
+    apply_market_overrides
+)
+
+from openquant.strategy.fpt import (
+    FPT_LEGACY,
+    EntryMode,
+    StructureMode,
+    StructureConfirmation,
+    DisplacementConfirmation,
+    detect_opening_candidate
+)
+
+from openquant.simulation.enums import AccountStage
+
+
+# ==================================================
+# Stage-specific risk
+# ==================================================
+
+def test_default_stage_risk_policies():
+
+    policies = build_stage_risk_policies(104)
+
+    for stage in (
+        AccountStage.EVALUATION,
+        AccountStage.FUNDED,
+        AccountStage.LIVE
+    ):
+
+        assert (
+            policies.for_stage(stage).amount_cents
+            == 10400
+        )
+
+
+def test_independent_stage_risk():
+
+    policies = build_stage_risk_policies(
+        104,
+
+        evaluation=208,
+
+        funded=52
+    )
+
+    assert (
+        policies.for_stage(
+            AccountStage.EVALUATION
+        ).amount_cents
+        == 20800
+    )
+
+    assert (
+        policies.for_stage(
+            AccountStage.FUNDED
+        ).amount_cents
+        == 5200
+    )
+
+    assert (
+        policies.for_stage(
+            AccountStage.LIVE
+        ).amount_cents
+        == 10400
+    )
+
+
+@pytest.mark.parametrize(
+    "amount",
+    (0, -1, True, 52.5)
+)
+def test_invalid_stage_risk(amount):
+
+    with pytest.raises(ValueError):
+
+        build_stage_risk_policies(
+            104,
+            funded=amount
+        )
+
+
+def test_stage_risk_argument_parsing():
+
+    parser = ArgumentParser()
+
+    add_stage_risk_arguments(parser)
+
+    args = parser.parse_args([
+        "--evaluation-risk", "208",
+
+        "--funded-risk", "52"
+    ])
+
+    assert args.evaluation_risk == 208
+    assert args.funded_risk == 52
+    assert args.live_risk is None
+
+
+# ==================================================
+# Opening candle requirements
+# ==================================================
+
+def make_opening_snapshot(body_ticks):
+
+    candle = minute_bar(
+        0,
+        BASE,
+        BASE + body_ticks
+    )
+
+    return MarketSnapshot(
+        as_of=candle.end_timestamp,
+
+        window=WINDOW,
+
+        market_symbol=SYMBOL,
+
+        fair_price_ticks=BASE,
+
+        completed_bars=(candle,)
+    )
+
+
+@pytest.mark.parametrize(
+    "body_ticks",
+    (1, -1, 80, -80)
+)
+def test_default_opening_preserved(body_ticks):
+
+    snapshot = make_opening_snapshot(
+        body_ticks
+    )
+
+    assert detect_opening_candidate(
+        snapshot,
+        FPT_UPDATED
+    ) is not None
+
+
+@pytest.mark.parametrize(
+    "body_ticks",
+    (39, -39)
+)
+def test_small_opening_rejected(body_ticks):
+
+    config = replace(
+        FPT_UPDATED,
+
+        opening=replace(
+            FPT_UPDATED.opening,
+
+            minimum_body_ticks=40
+        )
+    )
+
+    snapshot = make_opening_snapshot(
+        body_ticks
+    )
+
+    assert detect_opening_candidate(
+        snapshot,
+        config
+    ) is None
+
+
+@pytest.mark.parametrize(
+    "body_ticks",
+    (40, -40)
+)
+def test_exact_minimum_opening_accepted(
+    body_ticks
+):
+
+    config = replace(
+        FPT_UPDATED,
+
+        opening=replace(
+            FPT_UPDATED.opening,
+
+            minimum_body_ticks=40
+        )
+    )
+
+    snapshot = make_opening_snapshot(
+        body_ticks
+    )
+
+    assert detect_opening_candidate(
+        snapshot,
+        config
+    ) is not None
+
+
+def test_opening_disabled():
+
+    config = replace(
+        FPT_UPDATED,
+
+        opening=replace(
+            FPT_UPDATED.opening,
+
+            enabled=False
+        )
+    )
+
+    assert detect_opening_candidate(
+        make_opening_snapshot(80),
+
+        config
+    ) is None
+
+
+def test_minimum_body_does_not_scale_bracket():
+
+    config = replace(
+        FPT_UPDATED,
+
+        opening=replace(
+            FPT_UPDATED.opening,
+
+            minimum_body_ticks=40
+        )
+    )
+
+    setup = detect_setup(
+        make_opening_snapshot(80),
+
+        config
+    )
+
+    assert setup is not None
+
+    result = plan_bracket(
+        setup,
+        config,
+        BRACKET_FIXED
+    )
+
+    assert result.plan.stop_distance_ticks == 100
+
+    assert result.plan.target_distance_ticks == 152
+
+
+def test_large_opening_scales_bracket():
+
+    setup = detect_setup(
+        make_opening_snapshot(101),
+
+        FPT_UPDATED
+    )
+
+    result = plan_bracket(
+        setup,
+
+        FPT_UPDATED,
+
+        BRACKET_FIXED
+    )
+
+    assert result.plan.stop_distance_ticks == 200
+
+    assert result.plan.target_distance_ticks == 304
+
+
+# ==================================================
+# Shared strategy configuration
+# ==================================================
+
+def market_args(*arguments):
+
+    parser = ArgumentParser()
+
+    add_market_arguments(parser)
+
+    return parser.parse_args(arguments)
+
+
+@pytest.mark.parametrize(
+    "preset",
+    (FPT_LEGACY, FPT_UPDATED)
+)
+def test_empty_overrides_preserve_preset(preset):
+
+    config = apply_market_overrides(
+        preset,
+        market_args()
+    )
+
+    assert config == preset
+
+
+def test_market_parameter_overrides():
+
+    args = market_args(
+        "--continuation-minutes", "10",
+
+        "--opening-min-body-ticks", "40",
+
+        "--opening-multiplier", "1",
+
+        "--displacement-body-ratio-bps",
+        "15000",
+
+        "--entry-mode", "both",
+
+        "--structure-mode", "swing",
+
+        "--structure-confirmation", "wick",
+
+        "--displacement-confirmation", "body",
+
+        "--technical-continuation", "on",
+
+        "--target-ticks", "200"
+    )
+
+    config = apply_market_overrides(
+        FPT_UPDATED,
+        args
+    )
+
+    assert config.continuation_minutes == 10
+
+    assert config.opening.minimum_body_ticks == 40
+
+    assert config.opening.large_body_multiplier == 1
+
+    assert (
+        config.displacement.body_ratio_threshold_bps
+        == 15000
+    )
+
+    assert config.entry.mode is EntryMode.BOTH
+
+    assert config.structure.mode is StructureMode.SWING
+
+    assert (
+        config.structure.confirmation
+        is StructureConfirmation.WICK
+    )
+
+    assert (
+        config.displacement.confirmation
+        is DisplacementConfirmation.BODY
+    )
+
+    assert config.entry.allow_continuation_technical
+
+    assert config.target_distance_ticks == 200
+
+
+def test_market_overrides_do_not_mutate_baseline():
+
+    config = apply_market_overrides(
+        FPT_UPDATED,
+
+        market_args(
+            "--continuation-minutes", "15",
+
+            "--opening-min-body-ticks", "40"
+        )
+    )
+
+    assert config.continuation_minutes == 15
+
+    assert FPT_UPDATED.continuation_minutes == 5
+
+    assert (
+        FPT_UPDATED.opening.minimum_body_ticks
+        == 1
+    )
+
+
+def test_invalid_opening_body_rejected():
+
+    with pytest.raises(ValueError):
+
+        apply_market_overrides(
+            FPT_UPDATED,
+
+            market_args(
+                "--opening-min-body-ticks", "0"
+            )
+        )
+
+
+def test_invalid_structure_lookback_rejected():
+
+    with pytest.raises(ValueError):
+
+        apply_market_overrides(
+            FPT_UPDATED,
+
+            market_args(
+                "--structure-lookback", "0"
+            )
+        )
