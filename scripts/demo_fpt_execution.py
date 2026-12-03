@@ -1,3 +1,15 @@
+import json
+
+from pathlib import Path
+
+from openquant.research.account_viability import (
+    classify_account_viability
+)
+
+from openquant.execution import (
+    calculate_contract_risk
+)
+
 import argparse
 from dataclasses import replace
 from statistics import median
@@ -136,6 +148,14 @@ def main():
             "reversion"
         ),
         default="both"
+    )
+
+    parser.add_argument(
+        "--report",
+        type=Path,
+        default=None,
+
+        help="Save machine-readable experiment results"
     )
 
     parser.add_argument(
@@ -284,6 +304,15 @@ def main():
     )
 
     args = parser.parse_args()
+
+    if (
+        args.report is not None
+        and args.report.exists()
+    ):
+
+        parser.error(
+            f"Report already exists: {args.report}"
+        )
 
     if args.start_offset < 0:
 
@@ -965,6 +994,240 @@ def main():
         assert not account.terminal_liquidation_pending
 
         assert account.unrealized_pnl_cents == 0
+
+        # Determine the smallest configured stop
+        # available under the selected strategy.
+
+        stops = []
+
+        if args.regime in ("both", "continuation"):
+
+            stops.append(
+                fpt_config.stop_distance_ticks
+            )
+
+        if args.regime in ("both", "reversion"):
+
+            stops.append(
+                args.reversion_stop_ticks
+                if args.reversion_stop_ticks is not None
+                else fpt_config.stop_distance_ticks
+            )
+
+        minimum_stop = min(stops)
+
+        minimum_risk = calculate_contract_risk(
+            runner.execution_config,
+            minimum_stop
+        ).all_in_cents
+
+        viability = classify_account_viability(
+            account,
+            runner.execution_config,
+
+            minimum_stop_ticks=minimum_stop,
+
+            reserve_cents=runner.reserve_cents
+        )
+
+        remaining = account.remaining_drawdown_cents
+
+        traded_days = [
+            day.trading_date
+
+            for day in result.days
+
+            if day.executed_count > 0
+        ]
+
+        print("\nACCOUNT VIABILITY")
+
+        print("=" * 80)
+
+        print(f"Viability: {viability.value}")
+
+        print(
+            "Remaining drawdown: "
+            + (
+                "N/A"
+                if remaining is None
+                else money(remaining)
+            )
+        )
+
+        print(
+            "Minimum modeled trade risk: "
+            + money(minimum_risk)
+        )
+
+        print(
+            f"Days with trades: {len(traded_days)}"
+        )
+
+        print(
+            "Last traded date: "
+            f"{traded_days[-1] if traded_days else 'N/A'}"
+        )
+
+        if args.report is not None:
+
+            funded = (
+                account.stage.value in ("funded", "live")
+
+                or any(
+                    day.stage_after in ("funded", "live")
+
+                    for day in result.days
+                )
+            )
+
+            report = {
+                "schema_version": 1,
+
+                "partition": "development",
+
+                "configuration": {
+                    "preset": args.preset,
+
+                    "schedule": args.schedule,
+
+                    "regime": args.regime,
+
+                    "policy": args.policy,
+
+                    "risk_cents": args.risk * 100,
+
+                    "trades_per_day": args.trades_per_day,
+
+                    "stop_ticks": args.stop_ticks,
+
+                    "reversion_stop_ticks": (
+                        args.reversion_stop_ticks
+                    ),
+
+                    "capture_bps": args.capture_bps,
+
+                    "ratio_bps": args.ratio_bps,
+
+                    "min_rrr_bps": args.min_rrr_bps,
+
+                    "min_target_ticks": (
+                        args.min_target_ticks
+                    ),
+
+                    "min_fair_ticks": args.min_fair_ticks,
+
+                    "max_fair_ticks": args.max_fair_ticks,
+
+                    "flatten_lead": args.flatten_lead,
+
+                    "start_offset": args.start_offset,
+
+                    "days": args.days,
+
+                    "strict": not args.fast
+                },
+
+                "dataset_fingerprint": (
+                    dataset.dataset_fingerprint
+                ),
+
+                "index_fingerprint": (
+                    dataset.index_fingerprint
+                ),
+
+                "first_date": dates[0].isoformat(),
+
+                "last_date": dates[-1].isoformat(),
+
+                "processed_days": len(result.days),
+
+                "traded_days": len(traded_days),
+
+                "last_traded_date": (
+                    traded_days[-1].isoformat()
+
+                    if traded_days else None
+                ),
+
+                "stage": account.stage.value,
+
+                "status": account.status.value,
+
+                "viability": viability.value,
+
+                "reached_funded": funded,
+
+                "received_payout": (
+                    account.lifetime_trader_payouts_cents > 0
+                ),
+
+                "balance_cents": account.balance_cents,
+
+                "remaining_drawdown_cents": remaining,
+
+                "minimum_trade_risk_cents": minimum_risk,
+
+                "trade_count": len(returns),
+
+                "wins": len(winners),
+
+                "losses": len(losers),
+
+                "breakeven": breakeven,
+
+                "winning_pnl_cents": sum(winners),
+
+                "losing_pnl_cents": sum(losers),
+
+                "trading_pnl_cents": (
+                    account.lifetime_realized_pnl_cents
+                ),
+
+                "commission_cents": (
+                    account.lifetime_commissions_cents
+                ),
+
+                "payout_revenue_cents": (
+                    account.lifetime_trader_payouts_cents
+                ),
+
+                "net_external_cash_cents": (
+                    account.net_cash_flow_cents
+                ),
+
+                "opportunity_counts": dict(counts),
+
+                "selection_rejections": dict(
+                    selection_rejections
+                ),
+
+                "plan_rejections": dict(
+                    plan_rejections
+                ),
+
+                "runtime_seconds": (
+                    perf_counter() - started
+                )
+            }
+
+            args.report.parent.mkdir(
+                parents=True,
+                exist_ok=True
+            )
+
+            with args.report.open("x") as output:
+
+                json.dump(
+                    report,
+                    output,
+                    indent=4,
+                    allow_nan=False
+                )
+
+            print(
+                f"\nExperiment report: {args.report}"
+            )
 
         if args.inspect_date is not None:
 

@@ -1,0 +1,154 @@
+OPENQUANT FPT EXECUTION DEMO
+================================================================================
+Development partition only
+Fictional prop firm rules
+Setup filter: SetupFilter(regime=<MarketRegime.REVERSION: 'reversion'>, minimum_fair_ticks=0, maximum_fair_ticks=None)
+Reversion stop override: None
+Development offset: 210
+Selected dates: 2025-06-04 through 2025-09-12
+FPT configuration: FPTConfig(continuation_minutes=5, minimum_fair_distance_ticks=1, stop_distance_ticks=100, target_distance_ticks=152, displacement=DisplacementConfig(body_ratio_threshold_bps=10000, minimum_body_ticks=1, confirmation=<DisplacementConfirmation.NONE: 'none'>, require_contiguous=True), opening=OpeningConfig(enabled=True, large_body_threshold_ticks=100, large_body_multiplier=2), structure=StructureConfig(mode=<StructureMode.ROLLING: 'rolling'>, confirmation=<StructureConfirmation.CLOSE: 'close'>, lookback_bars=2, swing_left_bars=2, swing_right_bars=2, swing_search_bars=30, minimum_break_ticks=1, require_contiguous=True, first_break_only=True), entry=EntryConfig(mode=<EntryMode.EITHER: 'either'>, allow_continuation_technical=False, allow_reversion=True))
+Bracket policy: BracketConfig(continuation_target_mode=<TargetMode.FIXED_DISTANCE: 'fixed_distance'>, reversion_target_mode=<TargetMode.FAIR_VALUE_FRACTION: 'fair_value_fraction'>, reward_risk_bps=15200, fair_capture_bps=7500, minimum_target_ticks=1, minimum_reward_risk_bps=0, scale_opening_bracket=True)
+Schedule: ny_pm
+Risk budget: $208
+Daily trade limit: 3
+Flatten lead: 60s
+Strict: False
+Maximum days: 70
+Dataset: 940c30d8b57a7ce7ab2fa1846e35e4c8b4907f1f894ddd0d6661b6db090b6ed4
+Index: fb357537645513478b6f5569ff95a5178183a722a81b73042268bc3a8529becf
+
+DAILY HISTORY
+================================================================================
+2025-06-04 | evaluation   | active               | Trades: 3 | PnL: $34.00
+2025-06-05 | evaluation   | active               | Trades: 3 | PnL: $-166.00
+2025-06-06 | evaluation   | active               | Trades: 3 | PnL: $-468.00
+2025-06-09 | evaluation   | active               | Trades: 3 | PnL: $70.00
+2025-06-10 | evaluation   | active               | Trades: 3 | PnL: $-392.00
+2025-06-11 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-06-12 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-06-13 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-06-16 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-06-17 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-06-18 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-06-20 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-06-23 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-06-24 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-06-25 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-06-26 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-06-27 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-06-30 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-07-01 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-07-02 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-07-03 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-07-07 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-07-08 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-07-09 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-07-10 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-07-11 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-07-14 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-07-15 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-07-16 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-07-17 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-07-18 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-07-21 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-07-22 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-07-23 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-07-24 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-07-25 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-07-28 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-07-29 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-07-30 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-07-31 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-08-01 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-08-04 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-08-05 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-08-06 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-08-07 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-08-08 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-08-11 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-08-12 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-08-13 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-08-14 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-08-15 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-08-18 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-08-19 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-08-20 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-08-21 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-08-22 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-08-25 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-08-26 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-08-27 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-08-28 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-08-29 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-09-02 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-09-03 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-09-04 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-09-05 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-09-08 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-09-09 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-09-10 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-09-11 | evaluation   | active               | Trades: 0 | PnL: $0.00
+2025-09-12 | evaluation   | active               | Trades: 0 | PnL: $0.00
+
+WINDOW RESULTS
+================================================================================
+ny_pm              Trades:   15 | PnL: $-922.00
+
+OPPORTUNITY ACCOUNTING
+================================================================================
+executed                             15
+insufficient_risk                  1312
+position_busy                        25
+session_policy                       50
+
+EXECUTED TRADE STATISTICS
+================================================================================
+W/L/BE: 8/7/0
+Win rate: 53.33%
+Net expectancy: $-61.47
+Mean net R: -0.3593
+Profit factor: 0.1588
+
+ADAPTIVE EXECUTION GEOMETRY
+================================================================================
+Detected setups: 1476
+Selected setups: 1410
+Selection rejections: 66
+
+SETUP SELECTION REJECTIONS
+regime_filtered                                66
+
+EXECUTION-TIME REJECTIONS
+Median planned RRR: 0.1600
+Median executed RRR: 0.1600
+Median absolute RRR change: 0.0100
+
+FINAL ACCOUNT STATE
+================================================================================
+Sessions: 70
+Strategy instances: 69
+Execution feedback events: 15
+Completed trade feedback: 15
+Losing trade feedback: 7
+Total signals: 1402
+Trades: 15
+Stage: evaluation
+Status: active
+Balance: $24,078.00
+Lifetime trading PnL: $-922.00
+Lifetime commissions: $85.50
+Payout revenue: $0.00
+Net external cash: $-100.00
+
+ACCOUNT VIABILITY
+================================================================================
+Viability: risk_stranded
+Remaining drawdown: $44.00
+Minimum modeled trade risk: $52.00
+Days with trades: 5
+Last traded date: 2025-06-10
+
+Experiment report: data/research/chronological/risk208_v1/updated_pm_rev_210.json
+
+Runtime: 13.452s
+CAUSAL STRATEGY ACCOUNTING: PASSED

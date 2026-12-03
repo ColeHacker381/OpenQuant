@@ -1,0 +1,62 @@
+{
+    "schema_version": 1,
+    "partition": "development",
+    "configuration": {
+        "preset": "updated",
+        "schedule": "ny_pm",
+        "regime": "reversion",
+        "policy": "adaptive",
+        "risk_cents": 20800,
+        "trades_per_day": 3,
+        "stop_ticks": 100,
+        "reversion_stop_ticks": null,
+        "capture_bps": 7500,
+        "ratio_bps": 15200,
+        "min_rrr_bps": 0,
+        "min_target_ticks": 1,
+        "min_fair_ticks": 0,
+        "max_fair_ticks": null,
+        "flatten_lead": 60,
+        "start_offset": 280,
+        "days": 70,
+        "strict": false
+    },
+    "dataset_fingerprint": "940c30d8b57a7ce7ab2fa1846e35e4c8b4907f1f894ddd0d6661b6db090b6ed4",
+    "index_fingerprint": "fb357537645513478b6f5569ff95a5178183a722a81b73042268bc3a8529becf",
+    "first_date": "2025-09-15",
+    "last_date": "2025-12-22",
+    "processed_days": 70,
+    "traded_days": 11,
+    "last_traded_date": "2025-09-29",
+    "stage": "evaluation",
+    "status": "active",
+    "viability": "risk_stranded",
+    "reached_funded": false,
+    "received_payout": false,
+    "balance_cents": 2437050,
+    "remaining_drawdown_cents": 2450,
+    "minimum_trade_risk_cents": 5200,
+    "trade_count": 33,
+    "wins": 20,
+    "losses": 13,
+    "breakeven": 0,
+    "winning_pnl_cents": 139250,
+    "losing_pnl_cents": -202200,
+    "trading_pnl_cents": -62950,
+    "commission_cents": 18450,
+    "payout_revenue_cents": 0,
+    "net_external_cash_cents": -10000,
+    "opportunity_counts": {
+        "executed": 33,
+        "position_busy": 117,
+        "session_policy": 98,
+        "insufficient_risk": 1180
+    },
+    "selection_rejections": {
+        "regime_filtered": 68
+    },
+    "plan_rejections": {
+        "target_too_small": 11
+    },
+    "runtime_seconds": 14.656743187922984
+}
